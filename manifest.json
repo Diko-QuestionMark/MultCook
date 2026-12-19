@@ -8,8 +8,8 @@
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "landscape",
-  "background_color": "#2b1a12",
-  "theme_color": "#ff8a3d",
+  "background_color": "#f5d2ab",
+  "theme_color": "#fff5e8",
   "categories": ["games", "entertainment"],
   "icons": [
     {

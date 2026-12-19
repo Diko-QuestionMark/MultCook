@@ -26,7 +26,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #342117;
+  background: #f5d2ab;
   font-family: "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
   color: var(--ink);
   touch-action: none;
@@ -335,7 +335,7 @@ input[type="text"]:focus {
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: #2b1a12;
+  background: url("assets/cafe_backdrop.jpg") center / cover no-repeat, #f5d2ab;
 }
 
 /* HUD berada di bar khusus di atas canvas sehingga TIDAK pernah menutupi meja/kompor */
@@ -347,8 +347,9 @@ input[type="text"]:focus {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  background: #24150d;
-  border-bottom: 2px solid #4a2d1d;
+  background: rgba(255, 245, 232, 0.94);
+  backdrop-filter: blur(4px);
+  border-bottom: 2px solid #e2b487;
   padding: max(4px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
 }
 
@@ -480,8 +481,9 @@ input[type="text"]:focus {
   width: auto;
   height: auto;
   object-fit: contain;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  border: 4px solid #7d4720;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(74, 38, 12, 0.38);
 }
 
 .toast-msg {
