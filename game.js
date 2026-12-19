@@ -1,0 +1,1723 @@
+// ============================================================================
+// game.js — Dapur Duo v3 (10 Level, Floating Joystick, PWA, 4-Arah Sprite)
+// ============================================================================
+import { FirebaseCoopClient, isFirebaseConfigured } from "./firebase.js";
+
+const TILE = 64;
+const COLS = 10;
+const ROWS = 6;
+const CANVAS_W = COLS * TILE; // 640
+const CANVAS_H = ROWS * TILE; // 384
+
+// ===== RESEP MENU =====
+const RECIPES = {
+  burger_plain: {
+    id: "burger_plain",
+    name: "Burger Polos",
+    ingredients: ["bun", "patty_cooked"],
+    points: 40,
+    duration: 50
+  },
+  burger_lettuce: {
+    id: "burger_lettuce",
+    name: "Burger Selada",
+    ingredients: ["bun", "patty_cooked", "lettuce_sliced"],
+    points: 60,
+    duration: 56
+  },
+  burger_tomato: {
+    id: "burger_tomato",
+    name: "Burger Tomat",
+    ingredients: ["bun", "patty_cooked", "tomato_sliced"],
+    points: 60,
+    duration: 56
+  },
+  burger_veggie: {
+    id: "burger_veggie",
+    name: "Burger Sayur",
+    ingredients: ["bun", "lettuce_sliced", "tomato_sliced"],
+    points: 55,
+    duration: 52
+  },
+  burger_deluxe: {
+    id: "burger_deluxe",
+    name: "Burger Komplit",
+    ingredients: ["bun", "patty_cooked", "lettuce_sliced", "tomato_sliced"],
+    points: 90,
+    duration: 64
+  }
+};
+
+// ===== 10 LEVEL PROGRESIF (Solo tetap bisa tamat, 2P makin lega!) =====
+const LEVELS = {
+  1: {
+    title: "Pemanasan Dapur",
+    desc: "Burger Polos & Selada • Ritme santai",
+    duration: 120,
+    orderInterval: 13.0,
+    maxOrders: 3,
+    cookTime: 3.6,
+    burnTime: 7.5,
+    orderTimeMult: 1.15,
+    recipePool: ["burger_plain", "burger_plain", "burger_lettuce"],
+    stars: [80, 140, 200]
+  },
+  2: {
+    title: "Buka Pagi",
+    desc: "Tambah Burger Tomat • Masih santai",
+    duration: 130,
+    orderInterval: 11.8,
+    maxOrders: 4,
+    cookTime: 3.6,
+    burnTime: 7.0,
+    orderTimeMult: 1.1,
+    recipePool: ["burger_plain", "burger_lettuce", "burger_tomato"],
+    stars: [100, 180, 250]
+  },
+  3: {
+    title: "Menu Sehat",
+    desc: "Masuk Burger Sayur • Potong lebih sering",
+    duration: 140,
+    orderInterval: 10.8,
+    maxOrders: 4,
+    cookTime: 3.5,
+    burnTime: 6.5,
+    orderTimeMult: 1.05,
+    recipePool: ["burger_plain", "burger_lettuce", "burger_tomato", "burger_veggie"],
+    stars: [120, 210, 300]
+  },
+  4: {
+    title: "Burger Komplit!",
+    desc: "Resep 4 bahan mulai masuk antrean",
+    duration: 150,
+    orderInterval: 10.0,
+    maxOrders: 4,
+    cookTime: 3.5,
+    burnTime: 6.2,
+    orderTimeMult: 1.0,
+    recipePool: ["burger_plain", "burger_lettuce", "burger_tomato", "burger_deluxe"],
+    stars: [140, 240, 340]
+  },
+  5: {
+    title: "Jam Makan Siang",
+    desc: "Semua menu aktif • Antrean lebih ramai",
+    duration: 150,
+    orderInterval: 9.2,
+    maxOrders: 5,
+    cookTime: 3.4,
+    burnTime: 5.8,
+    orderTimeMult: 0.95,
+    recipePool: ["burger_plain", "burger_lettuce", "burger_tomato", "burger_veggie", "burger_deluxe"],
+    stars: [160, 270, 380]
+  },
+  6: {
+    title: "Kompor Panas",
+    desc: "Daging lebih cepat matang & cepat gosong",
+    duration: 160,
+    orderInterval: 8.6,
+    maxOrders: 5,
+    cookTime: 3.1,
+    burnTime: 5.0,
+    orderTimeMult: 0.92,
+    recipePool: ["burger_lettuce", "burger_tomato", "burger_veggie", "burger_deluxe"],
+    stars: [180, 300, 420]
+  },
+  7: {
+    title: "Serbuan Pelanggan",
+    desc: "Pesanan beruntun • Fokus manajemen piring",
+    duration: 165,
+    orderInterval: 8.0,
+    maxOrders: 5,
+    cookTime: 3.0,
+    burnTime: 4.8,
+    orderTimeMult: 0.88,
+    recipePool: ["burger_lettuce", "burger_tomato", "burger_deluxe", "burger_deluxe"],
+    stars: [200, 340, 470]
+  },
+  8: {
+    title: "Rush Hour",
+    desc: "Antrean hingga 6 • Mayoritas Burger Komplit",
+    duration: 170,
+    orderInterval: 7.4,
+    maxOrders: 6,
+    cookTime: 2.9,
+    burnTime: 4.5,
+    orderTimeMult: 0.84,
+    recipePool: ["burger_tomato", "burger_lettuce", "burger_veggie", "burger_deluxe", "burger_deluxe"],
+    stars: [220, 370, 520]
+  },
+  9: {
+    title: "Malam Minggu",
+    desc: "Ritme cepat • Sabar pelanggan makin tipis",
+    duration: 175,
+    orderInterval: 6.9,
+    maxOrders: 6,
+    cookTime: 2.8,
+    burnTime: 4.2,
+    orderTimeMult: 0.8,
+    recipePool: ["burger_lettuce", "burger_tomato", "burger_deluxe", "burger_deluxe", "burger_deluxe"],
+    stars: [250, 410, 570]
+  },
+  10: {
+    title: "Master Chef Chaos",
+    desc: "Tantangan puncak! Seru disolo, mantap berdua",
+    duration: 180,
+    orderInterval: 6.3,
+    maxOrders: 6,
+    cookTime: 2.7,
+    burnTime: 3.9,
+    orderTimeMult: 0.76,
+    recipePool: ["burger_veggie", "burger_lettuce", "burger_tomato", "burger_deluxe", "burger_deluxe", "burger_deluxe"],
+    stars: [280, 460, 640]
+  }
+};
+
+// ===== MAP DAPUR SEIMBANG (10x6) =====
+// Atas: 2 Kompor (S) + Piring (P)
+// Kiri: Roti (B) & Daging (M) dipisah meja kosong (C)
+// Tengah: 3 Meja Pulau (CCC) luas untuk rakit & oper
+// Kanan: 2 Ban Berjalan Antar Pesanan (D)
+// Bawah: Tomat (T), 2 Talenan (K), Selada (L) berjarak, Tong Sampah (X) langsung di lantai
+const KITCHEN_LAYOUT = [
+  "CSCCPCSCCC",
+  "B........C",
+  "C..CCC...D",
+  "M........D",
+  "C........C",
+  "CTCKCKCLXC"
+];
+
+const ITEM_SPRITES = {
+  bun: "bun",
+  patty_raw: "patty_raw",
+  patty_cooked: "patty_cooked",
+  patty_burnt: "patty_burnt",
+  tomato_whole: "tomato_whole",
+  tomato_sliced: "tomato_sliced",
+  lettuce_whole: "lettuce_whole",
+  lettuce_sliced: "lettuce_sliced"
+};
+
+const CUTTABLE = {
+  tomato_whole: "tomato_sliced",
+  lettuce_whole: "lettuce_sliced"
+};
+
+const PLATE_ALLOWED = new Set(["bun", "patty_cooked", "tomato_sliced", "lettuce_sliced"]);
+
+// ===== PROGRES BINTANG LOKAL =====
+const STORAGE_KEY = "dapur_duo_stars_v1";
+function loadSavedStars() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function saveLevelStar(lvl, stars) {
+  const data = loadSavedStars();
+  if ((data[lvl] || 0) < stars) {
+    data[lvl] = stars;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (_) {}
+  }
+}
+
+// ===== AUDIO SFX RINGAN (Web Audio API) =====
+class SoundFX {
+  constructor() {
+    this.ctx = null;
+  }
+  ensure() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+  tone(freq, dur = 0.09, type = "sine", vol = 0.08, endFreq = null) {
+    this.ensure();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur);
+  }
+  pickup() { this.tone(440, 0.07, "triangle", 0.09, 620); }
+  drop()   { this.tone(320, 0.06, "triangle", 0.08, 220); }
+  chop()   { this.tone(240, 0.04, "square", 0.04, 150); }
+  dash()   { this.tone(520, 0.1, "sine", 0.06, 260); }
+  serve() {
+    this.tone(523, 0.1, "triangle", 0.1);
+    setTimeout(() => this.tone(659, 0.1, "triangle", 0.1), 80);
+    setTimeout(() => this.tone(784, 0.16, "triangle", 0.11), 160);
+  }
+  fail() {
+    this.tone(220, 0.14, "sawtooth", 0.08, 150);
+  }
+}
+
+const sfx = new SoundFX();
+
+// ===== LOADER ASET GAMBAR =====
+const ASSET_FILES = {
+  chef_blue: "assets/chef_blue.png",
+  chef_blue_down: "assets/chef_blue_down.png",
+  chef_blue_up: "assets/chef_blue_up.png",
+  chef_blue_left: "assets/chef_blue_left.png",
+  chef_blue_right: "assets/chef_blue_right.png",
+  chef_red: "assets/chef_red.png",
+  chef_red_down: "assets/chef_red_down.png",
+  chef_red_up: "assets/chef_red_up.png",
+  chef_red_left: "assets/chef_red_left.png",
+  chef_red_right: "assets/chef_red_right.png",
+  floor_tile: "assets/floor_tile.png",
+  counter_wood: "assets/counter_wood.png",
+  station_crate: "assets/station_crate.png",
+  station_utility: "assets/station_utility.png",
+  station_delivery: "assets/station_delivery.png",
+  station_stove: "assets/station_stove.png",
+  station_cutting: "assets/station_cutting.png",
+  bun: "assets/bun.png",
+  patty_raw: "assets/patty_raw.png",
+  patty_cooked: "assets/patty_cooked.png",
+  patty_burnt: "assets/patty_burnt.png",
+  tomato_whole: "assets/tomato_whole.png",
+  tomato_sliced: "assets/tomato_sliced.png",
+  lettuce_whole: "assets/lettuce_whole.png",
+  lettuce_sliced: "assets/lettuce_sliced.png",
+  plate: "assets/plate.png",
+  burger_done: "assets/burger_done.png",
+  burger_bun_only: "assets/burger_bun_only.png",
+  burger_patty: "assets/burger_patty.png",
+  burger_lettuce: "assets/burger_lettuce.png",
+  burger_tomato: "assets/burger_tomato.png",
+  burger_veggie: "assets/burger_veggie.png",
+  burger_patty_lettuce: "assets/burger_patty_lettuce.png",
+  burger_patty_tomato: "assets/burger_patty_tomato.png",
+  burger_complete: "assets/burger_complete.png",
+  trash_bin: "assets/trash_bin.png"
+};
+
+const sprites = {};
+
+function loadAllAssets() {
+  return Promise.all(
+    Object.entries(ASSET_FILES).map(([key, src]) => {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          sprites[key] = img;
+          resolve();
+        };
+        img.onerror = () => {
+          console.warn("Gagal memuat aset:", src);
+          resolve();
+        };
+        img.src = src;
+      });
+    })
+  );
+}
+
+// ===== HELPER ITEM & PIRING =====
+function createItem(type) {
+  return { kind: "item", type };
+}
+
+function createPlate(contents = []) {
+  return { kind: "plate", contents: [...contents] };
+}
+
+function tryAddToPlate(plate, item) {
+  if (!plate || plate.kind !== "plate" || !item || item.kind !== "item") return false;
+  if (!PLATE_ALLOWED.has(item.type)) return false;
+  if (plate.contents.includes(item.type)) return false;
+  plate.contents.push(item.type);
+  return true;
+}
+
+function matchRecipe(plate, orders) {
+  if (!plate || plate.kind !== "plate" || !plate.contents?.length) return -1;
+  const sortedPlate = [...plate.contents].sort().join("|");
+  for (let i = 0; i < orders.length; i++) {
+    const rec = RECIPES[orders[i].recipeId];
+    if (!rec) continue;
+    const sortedRec = [...rec.ingredients].sort().join("|");
+    if (sortedPlate === sortedRec) return i;
+  }
+  return -1;
+}
+
+// ===== DOM ELEMENTS =====
+const lobbyScreen = document.getElementById("lobbyScreen");
+const waitingScreen = document.getElementById("waitingScreen");
+const gameScreen = document.getElementById("gameScreen");
+const resultScreen = document.getElementById("resultScreen");
+const rotateHint = document.getElementById("rotateHint");
+const dismissRotateBtn = document.getElementById("dismissRotateBtn");
+
+const levelGrid = document.getElementById("levelGrid");
+const levelInfoBox = document.getElementById("levelInfoBox");
+const playSoloBtn = document.getElementById("playSoloBtn");
+const createRoomBtn = document.getElementById("createRoomBtn");
+const joinRoomBtn = document.getElementById("joinRoomBtn");
+const playerNameInput = document.getElementById("playerNameInput");
+const roomCodeInput = document.getElementById("roomCodeInput");
+const mpStatus = document.getElementById("mpStatus");
+
+const waitingLevelBadge = document.getElementById("waitingLevelBadge");
+const displayRoomCode = document.getElementById("displayRoomCode");
+const waitingSubtitle = document.getElementById("waitingSubtitle");
+const slotP1 = document.getElementById("slotP1");
+const slotP2 = document.getElementById("slotP2");
+const slotP1Name = document.getElementById("slotP1Name");
+const slotP2Name = document.getElementById("slotP2Name");
+const copyCodeBtn = document.getElementById("copyCodeBtn");
+const startOnlineBtn = document.getElementById("startOnlineBtn");
+const leaveRoomBtn = document.getElementById("leaveRoomBtn");
+
+const ordersBar = document.getElementById("ordersBar");
+const hudLevelLabel = document.getElementById("hudLevelLabel");
+const scoreValue = document.getElementById("scoreValue");
+const comboPill = document.getElementById("comboPill");
+const comboValue = document.getElementById("comboValue");
+const timerValue = document.getElementById("timerValue");
+const fullscreenBtn = document.getElementById("fullscreenBtn");
+const exitGameBtn = document.getElementById("exitGameBtn");
+const toastMsg = document.getElementById("toastMsg");
+
+const btnInteract = document.getElementById("btnInteract");
+const btnInteractLabel = document.getElementById("btnInteractLabel");
+const btnCut = document.getElementById("btnCut");
+const btnDash = document.getElementById("btnDash");
+const joystickZone = document.getElementById("joystickZone");
+const joystickBase = document.getElementById("joystickBase");
+const joystickKnob = document.getElementById("joystickKnob");
+
+const resultModeBadge = document.getElementById("resultModeBadge");
+const resultStars = document.getElementById("resultStars");
+const resultScore = document.getElementById("resultScore");
+const resultServed = document.getElementById("resultServed");
+const resultFailed = document.getElementById("resultFailed");
+const nextLevelBtn = document.getElementById("nextLevelBtn");
+const replayBtn = document.getElementById("replayBtn");
+const backLobbyBtn = document.getElementById("backLobbyBtn");
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = CANVAS_W;
+canvas.height = CANVAS_H;
+
+// ===== STATE APLIKASI =====
+const coop = new FirebaseCoopClient();
+let selectedLevel = 1;
+let gameMode = "solo"; // "solo" | "online"
+let myRole = "p1";     // "p1" | "p2"
+let running = false;
+let rotateDismissed = false;
+
+let stations = {};
+let orders = [];
+let particles = [];
+let floatingTexts = [];
+let score = 0;
+let combo = 0;
+let servedCount = 0;
+let failedCount = 0;
+let timeLeft = 120;
+let orderSpawnTimer = 0;
+let nextOrderSeq = 1;
+let lastWorldSync = 0;
+let lastHudRender = 0;
+
+const players = {
+  p1: {
+    name: "Chef 1",
+    x: 160,
+    y: 224,
+    targetX: 160,
+    targetY: 224,
+    dirX: 0,
+    dirY: 1,
+    holding: null,
+    dashTimer: 0,
+    dashCooldown: 0,
+    active: true,
+    moving: false
+  },
+  p2: {
+    name: "Chef 2",
+    x: 480,
+    y: 224,
+    targetX: 480,
+    targetY: 224,
+    dirX: 0,
+    dirY: 1,
+    holding: null,
+    dashTimer: 0,
+    dashCooldown: 0,
+    active: false,
+    moving: false
+  }
+};
+
+// ===== RENDER GRID 10 LEVEL =====
+function renderLevelGrid() {
+  const saved = loadSavedStars();
+  levelGrid.innerHTML = "";
+  for (let i = 1; i <= 10; i++) {
+    const btn = document.createElement("button");
+    btn.className = `lvl-chip ${i === selectedLevel ? "active" : ""}`;
+    const s = saved[i] || 0;
+    const starsStr = "★".repeat(s) + "☆".repeat(3 - s);
+    btn.innerHTML = `<span class="lvl-num">${i}</span><span class="lvl-stars">${starsStr}</span>`;
+    btn.addEventListener("click", () => {
+      selectedLevel = i;
+      renderLevelGrid();
+    });
+    levelGrid.appendChild(btn);
+  }
+
+  const cfg = LEVELS[selectedLevel];
+  levelInfoBox.innerHTML = `<strong>Level ${selectedLevel}: ${cfg.title}</strong>${cfg.desc} • ${cfg.duration} dtk (★ ${cfg.stars.join(" / ")})`;
+  playSoloBtn.textContent = `🍳 Main Solo Level ${selectedLevel}`;
+}
+
+// ===== INPUT (KEYBOARD + FLOATING JOYSTICK "WHERE THE TOUCH BEGINS") =====
+const keys = {};
+const input = {
+  joyX: 0,
+  joyY: 0,
+  joyOriginX: 0,
+  joyOriginY: 0,
+  joyTouchId: null,
+  cutTouchActive: false
+};
+
+window.addEventListener("keydown", (e) => {
+  if (!running) return;
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === "e" || k === " ") {
+    e.preventDefault();
+    triggerInteract();
+  } else if (k === "shift") {
+    triggerDash();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+function startFloatingJoystick(clientX, clientY) {
+  input.joyOriginX = clientX;
+  input.joyOriginY = clientY;
+  joystickBase.style.left = `${clientX}px`;
+  joystickBase.style.top = `${clientY}px`;
+  joystickBase.classList.remove("hidden-joy");
+  joystickKnob.style.transform = "translate(0px, 0px)";
+  input.joyX = 0;
+  input.joyY = 0;
+}
+
+function moveFloatingJoystick(clientX, clientY) {
+  const maxR = 44;
+  let dx = clientX - input.joyOriginX;
+  let dy = clientY - input.joyOriginY;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxR) {
+    dx = (dx / dist) * maxR;
+    dy = (dy / dist) * maxR;
+  }
+  joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  if (dist < 6) {
+    input.joyX = 0;
+    input.joyY = 0;
+  } else {
+    input.joyX = dx / maxR;
+    input.joyY = dy / maxR;
+  }
+}
+
+function resetFloatingJoystick() {
+  input.joyTouchId = null;
+  input.joyX = 0;
+  input.joyY = 0;
+  joystickKnob.style.transform = "translate(0px, 0px)";
+  joystickBase.classList.add("hidden-joy");
+}
+
+joystickZone.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  if (input.joyTouchId !== null) return;
+  const t = e.changedTouches[0];
+  input.joyTouchId = t.identifier;
+  startFloatingJoystick(t.clientX, t.clientY);
+}, { passive: false });
+
+joystickZone.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (t.identifier === input.joyTouchId) {
+      moveFloatingJoystick(t.clientX, t.clientY);
+    }
+  }
+}, { passive: false });
+
+const endJoy = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === input.joyTouchId) resetFloatingJoystick();
+  }
+};
+joystickZone.addEventListener("touchend", endJoy);
+joystickZone.addEventListener("touchcancel", endJoy);
+
+// Tombol sentuh kanan (multi-touch aman)
+btnInteract.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  btnInteract.classList.add("pressed");
+  triggerInteract();
+}, { passive: false });
+btnInteract.addEventListener("touchend", () => btnInteract.classList.remove("pressed"));
+btnInteract.addEventListener("mousedown", () => triggerInteract());
+
+btnCut.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  input.cutTouchActive = true;
+  btnCut.classList.add("pressed");
+}, { passive: false });
+btnCut.addEventListener("touchend", () => {
+  input.cutTouchActive = false;
+  btnCut.classList.remove("pressed");
+});
+btnCut.addEventListener("touchcancel", () => {
+  input.cutTouchActive = false;
+  btnCut.classList.remove("pressed");
+});
+btnCut.addEventListener("mousedown", () => { input.cutTouchActive = true; });
+window.addEventListener("mouseup", () => { input.cutTouchActive = false; });
+
+btnDash.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  btnDash.classList.add("pressed");
+  triggerDash();
+}, { passive: false });
+btnDash.addEventListener("touchend", () => btnDash.classList.remove("pressed"));
+btnDash.addEventListener("mousedown", () => triggerDash());
+
+// ===== INISIALISASI DAPUR & LEVEL =====
+function buildStations() {
+  stations = {};
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const ch = KITCHEN_LAYOUT[r][c];
+      if (ch === ".") continue;
+      const key = `${c}_${r}`;
+      const typeMap = {
+        C: "counter",
+        B: "crate_bun",
+        M: "crate_patty",
+        T: "crate_tomato",
+        L: "crate_lettuce",
+        K: "cutting",
+        S: "stove",
+        P: "plates",
+        D: "delivery",
+        X: "trash"
+      };
+      stations[key] = {
+        col: c,
+        row: r,
+        type: typeMap[ch] || "counter",
+        item: null,
+        progress: 0
+      };
+    }
+  }
+}
+
+function spawnOrder() {
+  const cfg = LEVELS[selectedLevel];
+  if (orders.length >= cfg.maxOrders) return;
+  const recipeId = cfg.recipePool[Math.floor(Math.random() * cfg.recipePool.length)];
+  const rec = RECIPES[recipeId];
+  const dur = Math.round(rec.duration * (cfg.orderTimeMult || 1));
+  orders.push({
+    id: nextOrderSeq++,
+    recipeId,
+    timeLeft: dur,
+    maxTime: dur
+  });
+}
+
+function resetMatchState(levelNum, isOnline) {
+  selectedLevel = levelNum;
+  const cfg = LEVELS[selectedLevel];
+  buildStations();
+  orders = [];
+  particles = [];
+  floatingTexts = [];
+  score = 0;
+  combo = 0;
+  servedCount = 0;
+  failedCount = 0;
+  timeLeft = cfg.duration;
+  orderSpawnTimer = 2.0;
+  nextOrderSeq = 1;
+  resetFloatingJoystick();
+
+  players.p1.x = 160;
+  players.p1.y = 224;
+  players.p1.targetX = 160;
+  players.p1.targetY = 224;
+  players.p1.dirX = 0;
+  players.p1.dirY = 1;
+  players.p1.holding = null;
+  players.p1.active = true;
+  players.p1.moving = false;
+
+  players.p2.x = 480;
+  players.p2.y = 224;
+  players.p2.targetX = 480;
+  players.p2.targetY = 224;
+  players.p2.dirX = 0;
+  players.p2.dirY = 1;
+  players.p2.holding = null;
+  players.p2.active = isOnline;
+  players.p2.moving = false;
+
+  hudLevelLabel.textContent = `LV ${selectedLevel}`;
+  spawnOrder();
+  spawnOrder();
+  renderOrdersHud();
+  updateStatsHud();
+}
+
+function exportWorldState() {
+  return {
+    score,
+    combo,
+    servedCount,
+    failedCount,
+    timeLeft: Number(timeLeft.toFixed(1)),
+    orders,
+    stations
+  };
+}
+
+function applyWorldState(world) {
+  if (!world) return;
+  score = world.score ?? score;
+  combo = world.combo ?? combo;
+  servedCount = world.servedCount ?? servedCount;
+  failedCount = world.failedCount ?? failedCount;
+  timeLeft = world.timeLeft ?? timeLeft;
+  orders = Array.isArray(world.orders) ? world.orders : [];
+  if (world.stations) {
+    for (const [k, st] of Object.entries(world.stations)) {
+      if (stations[k]) {
+        stations[k].item = st.item || null;
+        stations[k].progress = st.progress || 0;
+      }
+    }
+  }
+}
+
+// ===== DETEKSI MEJA TARGET DI DEPAN KARAKTER =====
+function getTargetTile(p) {
+  const reach = 42;
+  const tx = Math.floor((p.x + p.dirX * reach) / TILE);
+  const ty = Math.floor((p.y + p.dirY * reach) / TILE);
+  const key = `${tx}_${ty}`;
+  if (stations[key]) return { key, st: stations[key] };
+
+  const cx = Math.floor(p.x / TILE);
+  const cy = Math.floor(p.y / TILE);
+  const cand = [
+    [cx + Math.round(p.dirX), cy + Math.round(p.dirY)],
+    [cx + Math.sign(p.dirX), cy],
+    [cx, cy + Math.sign(p.dirY)]
+  ];
+  for (const [c, r] of cand) {
+    const k = `${c}_${r}`;
+    if (stations[k]) return { key: k, st: stations[k] };
+  }
+  return null;
+}
+
+// ===== LOGIKA INTERAKSI (HOST / SOLO) =====
+function processInteract(role, tileKey) {
+  const p = players[role];
+  const st = stations[tileKey];
+  if (!p || !st) return false;
+
+  const held = p.holding;
+  const stItem = st.item;
+
+  // 1. Tempat Sampah
+  if (st.type === "trash") {
+    if (held) {
+      if (held.kind === "plate") {
+        p.holding = createPlate([]);
+      } else {
+        p.holding = null;
+      }
+      sfx.drop();
+      spawnBurst(st.col * TILE + 32, st.row * TILE + 32, "#8c7a6b", 8);
+      return true;
+    }
+    return false;
+  }
+
+  // 2. Conveyor Belt Antar Pesanan (Delivery)
+  if (st.type === "delivery") {
+    if (held && held.kind === "plate") {
+      const idx = matchRecipe(held, orders);
+      if (idx >= 0) {
+        const ord = orders[idx];
+        const rec = RECIPES[ord.recipeId];
+        combo += 1;
+        const bonus = Math.min(combo - 1, 4) * 10;
+        const gained = rec.points + bonus;
+        score += gained;
+        servedCount += 1;
+        orders.splice(idx, 1);
+        p.holding = null;
+        sfx.serve();
+        addFloatingText(st.col * TILE + 32, st.row * TILE + 12, `+${gained}`, "#2cc96b");
+        spawnBurst(st.col * TILE + 32, st.row * TILE + 32, "#ffd166", 16);
+        if (orders.length === 0) spawnOrder();
+        return true;
+      } else {
+        combo = 0;
+        sfx.fail();
+        addFloatingText(st.col * TILE + 32, st.row * TILE + 12, "Salah Resep!", "#ff4d4d");
+        return false;
+      }
+    }
+    return false;
+  }
+
+  // 3. Kotak Bahan (Crate)
+  const crateMap = {
+    crate_bun: "bun",
+    crate_patty: "patty_raw",
+    crate_tomato: "tomato_whole",
+    crate_lettuce: "lettuce_whole"
+  };
+  if (crateMap[st.type]) {
+    const itemType = crateMap[st.type];
+    if (!held) {
+      p.holding = createItem(itemType);
+      sfx.pickup();
+      return true;
+    }
+    if (held.kind === "plate" && PLATE_ALLOWED.has(itemType)) {
+      if (tryAddToPlate(held, createItem(itemType))) {
+        sfx.pickup();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 4. Tumpukan Piring
+  if (st.type === "plates") {
+    if (!held) {
+      p.holding = createPlate([]);
+      sfx.pickup();
+      return true;
+    }
+    if (held.kind === "item" && PLATE_ALLOWED.has(held.type)) {
+      p.holding = createPlate([held.type]);
+      sfx.pickup();
+      return true;
+    }
+    return false;
+  }
+
+  // 5. Kompor (Stove)
+  if (st.type === "stove") {
+    if (!stItem && held && held.kind === "item" && held.type === "patty_raw") {
+      st.item = held;
+      st.progress = 0;
+      p.holding = null;
+      sfx.drop();
+      return true;
+    }
+    if (stItem && !held) {
+      p.holding = stItem;
+      st.item = null;
+      st.progress = 0;
+      sfx.pickup();
+      return true;
+    }
+    if (stItem && held && held.kind === "plate" && stItem.kind === "item" && stItem.type === "patty_cooked") {
+      if (tryAddToPlate(held, stItem)) {
+        st.item = null;
+        st.progress = 0;
+        sfx.pickup();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 6. Talenan (Cutting) & Meja Kosong (Counter)
+  if (st.type === "counter" || st.type === "cutting") {
+    if (!stItem && held) {
+      st.item = held;
+      st.progress = 0;
+      p.holding = null;
+      sfx.drop();
+      return true;
+    }
+    if (stItem && !held) {
+      p.holding = stItem;
+      st.item = null;
+      st.progress = 0;
+      sfx.pickup();
+      return true;
+    }
+    if (held && held.kind === "plate" && stItem && stItem.kind === "item") {
+      if (tryAddToPlate(held, stItem)) {
+        st.item = null;
+        st.progress = 0;
+        sfx.pickup();
+        return true;
+      }
+    }
+    if (stItem && stItem.kind === "plate" && held && held.kind === "item") {
+      if (tryAddToPlate(stItem, held)) {
+        p.holding = null;
+        sfx.drop();
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function processCutTick(tileKey, dt) {
+  const st = stations[tileKey];
+  if (!st || st.type !== "cutting" || !st.item || st.item.kind !== "item") return false;
+  const nextType = CUTTABLE[st.item.type];
+  if (!nextType) return false;
+
+  const prevStep = Math.floor(st.progress * 5);
+  st.progress += dt / 1.1;
+  const curStep = Math.floor(st.progress * 5);
+  if (curStep > prevStep) {
+    sfx.chop();
+    spawnBurst(st.col * TILE + 32, st.row * TILE + 32, st.item.type.includes("tomato") ? "#ff595e" : "#70e000", 4);
+  }
+  if (st.progress >= 1) {
+    st.item = createItem(nextType);
+    st.progress = 0;
+    sfx.pickup();
+  }
+  return true;
+}
+
+function triggerInteract() {
+  if (!running) return;
+  const p = players[myRole];
+  const target = getTargetTile(p);
+  if (!target) return;
+
+  if (gameMode === "online" && myRole === "p2") {
+    coop.sendClientAction("interact", target.st.col, target.st.row);
+    sfx.pickup();
+  } else {
+    const changed = processInteract(myRole, target.key);
+    if (changed && gameMode === "online") {
+      coop.syncMyPosition(p, true);
+      coop.syncWorldState(exportWorldState());
+    }
+  }
+}
+
+function triggerDash() {
+  if (!running) return;
+  const p = players[myRole];
+  if (p.dashCooldown > 0) return;
+  p.dashTimer = 0.16;
+  p.dashCooldown = 0.72;
+  sfx.dash();
+  spawnBurst(p.x, p.y + 12, "#ffffff", 6);
+}
+
+// ===== PARTIKEL & TEKS MELAYANG =====
+function spawnBurst(x, y, color, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 30 + Math.random() * 80;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.6,
+      size: 3 + Math.random() * 4,
+      color
+    });
+  }
+}
+
+function addFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life: 1.0 });
+}
+
+// ===== GERAK & COLLISION =====
+function isWalkable(x, y) {
+  const rx = 18;
+  const rTop = 14;
+  const rBottom = 22;
+  const corners = [
+    [x - rx, y - rTop],
+    [x + rx, y - rTop],
+    [x - rx, y + rBottom],
+    [x + rx, y + rBottom]
+  ];
+  for (const [cx, cy] of corners) {
+    const col = Math.floor(cx / TILE);
+    const row = Math.floor(cy / TILE);
+    if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return false;
+    if (KITCHEN_LAYOUT[row][col] !== ".") return false;
+  }
+  return true;
+}
+
+function updateLocalPlayer(dt) {
+  const p = players[myRole];
+  let mx = input.joyX;
+  let my = input.joyY;
+
+  if (keys["w"] || keys["arrowup"]) my -= 1;
+  if (keys["s"] || keys["arrowdown"]) my += 1;
+  if (keys["a"] || keys["arrowleft"]) mx -= 1;
+  if (keys["d"] || keys["arrowright"]) mx += 1;
+
+  const mag = Math.hypot(mx, my);
+  if (mag > 0.05) {
+    mx /= Math.max(1, mag);
+    my /= Math.max(1, mag);
+    p.dirX = mx / Math.hypot(mx, my);
+    p.dirY = my / Math.hypot(mx, my);
+    p.moving = true;
+  } else {
+    mx = 0;
+    my = 0;
+    p.moving = false;
+  }
+
+  if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
+  if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+
+  const speed = p.dashTimer > 0 ? 420 : 215;
+  const nx = p.x + mx * speed * dt;
+  const ny = p.y + my * speed * dt;
+
+  if (isWalkable(nx, p.y)) p.x = nx;
+  if (isWalkable(p.x, ny)) p.y = ny;
+
+  const isCuttingNow = Boolean(keys["f"] || input.cutTouchActive);
+  if (isCuttingNow) {
+    const target = getTargetTile(p);
+    if (target && target.st.type === "cutting") {
+      if (gameMode === "online" && myRole === "p2") {
+        if (!p._lastCutSend || performance.now() - p._lastCutSend > 140) {
+          p._lastCutSend = performance.now();
+          coop.sendClientAction("cut", target.st.col, target.st.row);
+        }
+      } else {
+        processCutTick(target.key, dt);
+      }
+    }
+  }
+
+  updateContextualButton(p);
+
+  if (gameMode === "online") {
+    coop.syncMyPosition(p);
+  }
+}
+
+function updateContextualButton(p) {
+  const target = getTargetTile(p);
+  if (!target) {
+    btnInteractLabel.textContent = p.holding ? "TARUH" : "AMBIL";
+    return;
+  }
+  const st = target.st;
+  if (st.type === "delivery") btnInteractLabel.textContent = "SAJI";
+  else if (st.type === "trash") btnInteractLabel.textContent = "BUANG";
+  else if (st.type === "stove" && !st.item && p.holding?.type === "patty_raw") btnInteractLabel.textContent = "MASAK";
+  else if (p.holding && st.item) btnInteractLabel.textContent = "GABUNG";
+  else if (p.holding) btnInteractLabel.textContent = "TARUH";
+  else btnInteractLabel.textContent = "AMBIL";
+}
+
+function updateRemotePlayer(dt) {
+  if (gameMode !== "online") return;
+  const remoteRole = myRole === "p1" ? "p2" : "p1";
+  const rp = players[remoteRole];
+  if (!rp.active) return;
+  const lerpFactor = Math.min(1, dt * 14);
+  const moveDist = Math.hypot(rp.targetX - rp.x, rp.targetY - rp.y);
+  rp.moving = moveDist > 1.5;
+  rp.x += (rp.targetX - rp.x) * lerpFactor;
+  rp.y += (rp.targetY - rp.y) * lerpFactor;
+}
+
+// ===== SIMULASI DUNIA (SOLO & HOST) =====
+function updateWorldSimulation(dt) {
+  const cfg = LEVELS[selectedLevel];
+
+  timeLeft = Math.max(0, timeLeft - dt);
+  if (timeLeft <= 0) {
+    endMatch();
+    return;
+  }
+
+  orderSpawnTimer -= dt;
+  if (orderSpawnTimer <= 0) {
+    spawnOrder();
+    orderSpawnTimer = cfg.orderInterval;
+  }
+
+  for (let i = orders.length - 1; i >= 0; i--) {
+    orders[i].timeLeft -= dt;
+    if (orders[i].timeLeft <= 0) {
+      orders.splice(i, 1);
+      failedCount += 1;
+      combo = 0;
+      score = Math.max(0, score - 15);
+      sfx.fail();
+      showToast("Pesanan hangus! (-15 skor)");
+    }
+  }
+
+  for (const st of Object.values(stations)) {
+    if (st.type === "stove" && st.item && st.item.kind === "item") {
+      if (st.item.type === "patty_raw") {
+        st.progress += dt / cfg.cookTime;
+        if (Math.random() < dt * 4) {
+          spawnBurst(st.col * TILE + 32, st.row * TILE + 26, "rgba(255,255,255,0.7)", 1);
+        }
+        if (st.progress >= 1) {
+          st.item = createItem("patty_cooked");
+          st.progress = 0;
+          sfx.pickup();
+        }
+      } else if (st.item.type === "patty_cooked") {
+        st.progress += dt / cfg.burnTime;
+        if (st.progress > 0.45 && Math.random() < dt * 6) {
+          spawnBurst(st.col * TILE + 32, st.row * TILE + 24, "#555555", 1);
+        }
+        if (st.progress >= 1) {
+          st.item = createItem("patty_burnt");
+          st.progress = 0;
+          sfx.fail();
+          addFloatingText(st.col * TILE + 32, st.row * TILE + 10, "GOSONG!", "#ff4d4d");
+        }
+      }
+    }
+  }
+
+  if (gameMode === "online" && myRole === "p1") {
+    const now = performance.now();
+    if (now - lastWorldSync > 200) {
+      lastWorldSync = now;
+      coop.syncWorldState(exportWorldState());
+    }
+  }
+}
+
+// ===== RENDER CANVAS =====
+function drawItemVisual(item, x, y, size = 38) {
+  if (!item) return;
+  if (item.kind === "item") {
+    const img = sprites[ITEM_SPRITES[item.type]];
+    if (img) ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+    return;
+  }
+
+  if (item.kind === "plate") {
+    if (sprites.plate) {
+      ctx.drawImage(sprites.plate, x - size * 0.58, y - size * 0.58, size * 1.16, size * 1.16);
+    }
+    const list = item.contents || [];
+    const hasBun = list.includes("bun");
+    const hasPatty = list.includes("patty_cooked");
+    const hasLettuce = list.includes("lettuce_sliced");
+    const hasTomato = list.includes("tomato_sliced");
+
+    if (hasBun) {
+      let key = "burger_bun_only";
+      if (hasPatty && hasLettuce && hasTomato) key = "burger_complete";
+      else if (hasPatty && hasLettuce) key = "burger_patty_lettuce";
+      else if (hasPatty && hasTomato) key = "burger_patty_tomato";
+      else if (hasPatty) key = "burger_patty";
+      else if (hasLettuce && hasTomato) key = "burger_veggie";
+      else if (hasLettuce) key = "burger_lettuce";
+      else if (hasTomato) key = "burger_tomato";
+
+      const burgerImg = sprites[key] || sprites.burger_done;
+      if (burgerImg) {
+        ctx.drawImage(burgerImg, x - size * 0.48, y - size * 0.48, size * 0.96, size * 0.96);
+      }
+    } else {
+      list.forEach((t, idx) => {
+        const img = sprites[ITEM_SPRITES[t]];
+        if (img) {
+          ctx.drawImage(img, x - size * 0.36, y - size * 0.36 - idx * 4, size * 0.72, size * 0.72);
+        }
+      });
+    }
+  }
+}
+
+function renderGame() {
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // 1. Lantai dapur
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (sprites.floor_tile) {
+        ctx.drawImage(sprites.floor_tile, c * TILE, r * TILE, TILE, TILE);
+      } else {
+        ctx.fillStyle = (r + c) % 2 === 0 ? "#fff3e0" : "#f7d9be";
+        ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+      }
+    }
+  }
+
+  const localTarget = getTargetTile(players[myRole]);
+
+  // 2 & 3. Y-Sorted Rendering: Stasiun & Pemain digambar berurutan dari atas ke bawah
+  // sehingga kaki & bayangan pemain tidak pernah menimpa meja di depannya.
+  const drawables = [];
+
+  for (const [key, st] of Object.entries(stations)) {
+    drawables.push({
+      sortY: (st.row + 1) * TILE,
+      draw: () => {
+        const px = st.col * TILE;
+        const py = st.row * TILE;
+
+        if (st.type === "trash") {
+          ctx.fillStyle = "rgba(40, 20, 10, 0.25)";
+          ctx.beginPath();
+          ctx.ellipse(px + 32, py + 38, 25, 21, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (sprites.trash_bin) {
+            ctx.drawImage(sprites.trash_bin, px + 3, py + 3, 58, 58);
+          }
+        } else if (st.type === "stove" && sprites.station_stove) {
+          ctx.drawImage(sprites.station_stove, px, py, TILE, TILE);
+        } else if (st.type === "cutting" && sprites.station_cutting) {
+          ctx.drawImage(sprites.station_cutting, px, py, TILE, TILE);
+        } else if (st.type.startsWith("crate_") && sprites.station_crate) {
+          ctx.drawImage(sprites.station_crate, px, py, TILE, TILE);
+        } else if (st.type === "plates" && sprites.station_utility) {
+          ctx.drawImage(sprites.station_utility, px, py, TILE, TILE);
+        } else if (st.type === "delivery" && sprites.station_delivery) {
+          ctx.drawImage(sprites.station_delivery, px, py, TILE, TILE);
+        } else if (sprites.counter_wood) {
+          ctx.drawImage(sprites.counter_wood, px, py, TILE, TILE);
+        }
+
+        if (st.type === "crate_bun" && sprites.bun) ctx.drawImage(sprites.bun, px + 13, py + 13, 38, 38);
+        if (st.type === "crate_patty" && sprites.patty_raw) ctx.drawImage(sprites.patty_raw, px + 13, py + 13, 38, 38);
+        if (st.type === "crate_tomato" && sprites.tomato_whole) ctx.drawImage(sprites.tomato_whole, px + 13, py + 13, 38, 38);
+        if (st.type === "crate_lettuce" && sprites.lettuce_whole) ctx.drawImage(sprites.lettuce_whole, px + 13, py + 13, 38, 38);
+        if (st.type === "plates" && sprites.plate) ctx.drawImage(sprites.plate, px + 11, py + 11, 42, 42);
+
+        if (localTarget && localTarget.key === key) {
+          ctx.save();
+          ctx.strokeStyle = "#ffe066";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+          ctx.restore();
+        }
+
+        if (st.item) {
+          drawItemVisual(st.item, px + 32, py + 30, 38);
+        }
+
+        if (st.progress > 0 && st.item) {
+          const isBurnWarn = st.type === "stove" && st.item.type === "patty_cooked";
+          ctx.fillStyle = "rgba(30, 18, 10, 0.78)";
+          ctx.fillRect(px + 8, py + 6, TILE - 16, 9);
+          ctx.fillStyle = isBurnWarn ? (Math.floor(performance.now() / 150) % 2 === 0 ? "#ff4d4d" : "#ff9f1c") : "#2cc96b";
+          ctx.fillRect(px + 10, py + 8, (TILE - 20) * Math.min(1, st.progress), 5);
+        }
+      }
+    });
+  }
+
+  for (const p of [players.p1, players.p2]) {
+    if (!p.active) continue;
+    drawables.push({
+      sortY: p.y + 22,
+      draw: () => {
+        const isP1 = p === players.p1;
+        // Bayangan sejajar tepat di telapak kaki (di dalam hitbox lantai)
+        ctx.fillStyle = "rgba(40, 20, 10, 0.24)";
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + 15, 17, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        let facing = "down";
+        if (Math.abs(p.dirX) > Math.abs(p.dirY)) {
+          facing = p.dirX < 0 ? "left" : "right";
+        } else {
+          facing = p.dirY < 0 ? "up" : "down";
+        }
+        const prefix = isP1 ? "chef_blue" : "chef_red";
+        const sprite = sprites[`${prefix}_${facing}`] || sprites[prefix];
+        const bobY = p.moving ? Math.abs(Math.sin(performance.now() / 90)) * -3.5 : 0;
+
+        if (p.holding && facing === "up") {
+          drawItemVisual(p.holding, p.x, p.y - 30 + bobY * 0.5, 34);
+        }
+
+        if (sprite) {
+          ctx.drawImage(sprite, p.x - 29, p.y - 38 + bobY, 58, 58);
+        }
+
+        if (p.holding && facing !== "up") {
+          const holdX = p.x + (facing === "left" ? -22 : facing === "right" ? 22 : 0);
+          const holdY = p.y + (facing === "down" ? 10 : -2) + bobY * 0.5;
+          drawItemVisual(p.holding, holdX, holdY, 34);
+        }
+
+        if (gameMode === "online") {
+          ctx.font = "800 11px Nunito, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "rgba(34, 20, 12, 0.78)";
+          ctx.fillText(p.name, p.x, p.y - 40);
+        }
+      }
+    });
+  }
+
+  drawables.sort((a, b) => a.sortY - b.sortY);
+  for (const d of drawables) d.draw();
+
+  // 4. Partikel & Floating Text
+  for (const pt of particles) {
+    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const ft of floatingTexts) {
+    ctx.globalAlpha = Math.max(0, ft.life);
+    ctx.font = "900 16px Nunito, sans-serif";
+    ctx.textAlign = "center";
+    ctx.strokeStyle = "#2b1a12";
+    ctx.lineWidth = 4;
+    ctx.strokeText(ft.text, ft.x, ft.y);
+    ctx.fillStyle = ft.color;
+    ctx.fillText(ft.text, ft.x, ft.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ===== HUD & UI HELPERS =====
+function renderOrdersHud() {
+  ordersBar.innerHTML = "";
+  for (const ord of orders) {
+    const rec = RECIPES[ord.recipeId];
+    if (!rec) continue;
+    const pct = Math.max(0, Math.min(100, (ord.timeLeft / ord.maxTime) * 100));
+    const card = document.createElement("div");
+    card.className = "order-card";
+
+    const iconsHtml = rec.ingredients
+      .map((ing) => `<img src="${ASSET_FILES[ITEM_SPRITES[ing]]}" alt="${ing}" />`)
+      .join("");
+
+    const barColor = pct > 50 ? "#2cc96b" : pct > 25 ? "#ff9f1c" : "#ff4d4d";
+    card.innerHTML = `
+      <div class="order-title">${rec.name}</div>
+      <div class="order-icons">${iconsHtml}</div>
+      <div class="order-timer-track">
+        <div class="order-timer-fill" style="width:${pct}%;background:${barColor}"></div>
+      </div>
+    `;
+    ordersBar.appendChild(card);
+  }
+}
+
+function updateStatsHud() {
+  scoreValue.textContent = String(score);
+  const mins = Math.floor(timeLeft / 60);
+  const secs = Math.floor(timeLeft % 60);
+  timerValue.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+  if (combo >= 2) {
+    comboPill.classList.remove("hidden");
+    comboValue.textContent = `x${combo}`;
+  } else {
+    comboPill.classList.add("hidden");
+  }
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  toastMsg.textContent = msg;
+  toastMsg.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastMsg.classList.add("hidden"), 2200);
+}
+
+function showScreen(target) {
+  lobbyScreen.classList.add("hidden");
+  waitingScreen.classList.add("hidden");
+  gameScreen.classList.add("hidden");
+  resultScreen.classList.add("hidden");
+  target.classList.remove("hidden");
+}
+
+function endMatch(summaryOverride = null) {
+  if (!running && !summaryOverride) return;
+  running = false;
+  resetFloatingJoystick();
+
+  const finalScore = summaryOverride ? summaryOverride.score : score;
+  const finalServed = summaryOverride ? summaryOverride.servedCount : servedCount;
+  const finalFailed = summaryOverride ? summaryOverride.failedCount : failedCount;
+
+  if (gameMode === "online" && myRole === "p1" && !summaryOverride) {
+    coop.finishMatch({ score: finalScore, servedCount: finalServed, failedCount: finalFailed });
+  }
+
+  const thresholds = LEVELS[selectedLevel].stars;
+  const starCount = thresholds.filter((t) => finalScore >= t).length;
+  saveLevelStar(selectedLevel, starCount);
+  renderLevelGrid();
+
+  resultModeBadge.textContent = `Level ${selectedLevel} • ${gameMode === "online" ? "Co-op 2P" : "Solo"}`;
+  resultStars.textContent = "★".repeat(starCount) + "☆".repeat(3 - starCount);
+  resultScore.textContent = String(finalScore);
+  resultServed.textContent = String(finalServed);
+  resultFailed.textContent = String(finalFailed);
+
+  const canGoNext = selectedLevel < 10 && (gameMode === "solo" || myRole === "p1");
+  nextLevelBtn.classList.toggle("hidden", !canGoNext);
+
+  showScreen(resultScreen);
+}
+
+// ===== MAIN LOOP =====
+let lastFrame = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  if (running) {
+    updateLocalPlayer(dt);
+    updateRemotePlayer(dt);
+
+    if (gameMode === "solo" || myRole === "p1") {
+      updateWorldSimulation(dt);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 28 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+
+    renderGame();
+
+    if (now - lastHudRender > 180) {
+      lastHudRender = now;
+      renderOrdersHud();
+      updateStatsHud();
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// ===== LOBBY & ONLINE EVENT HANDLERS =====
+playSoloBtn.addEventListener("click", () => {
+  enterFullscreenMobile();
+  gameMode = "solo";
+  myRole = "p1";
+  players.p1.name = playerNameInput.value.trim() || "Chef";
+  resetMatchState(selectedLevel, false);
+  running = true;
+  showScreen(gameScreen);
+  checkOrientation();
+});
+
+function setMpStatus(msg, cls = "") {
+  mpStatus.textContent = msg;
+  mpStatus.className = `mp-status ${cls}`;
+}
+
+function bindRoomSubscription() {
+  coop.subscribeRoom((room) => {
+    const p1 = room.players?.p1;
+    const p2 = room.players?.p2;
+
+    if (p1) {
+      players.p1.name = p1.name || "Chef 1";
+      slotP1Name.textContent = players.p1.name;
+      slotP1.classList.toggle("ready", Boolean(p1.connected));
+      if (myRole === "p2") {
+        players.p1.targetX = p1.x ?? players.p1.targetX;
+        players.p1.targetY = p1.y ?? players.p1.targetY;
+        players.p1.dirX = p1.dirX ?? 0;
+        players.p1.dirY = p1.dirY ?? 1;
+        players.p1.holding = p1.holding || null;
+      }
+    }
+
+    if (p2 && p2.connected) {
+      players.p2.name = p2.name || "Chef 2";
+      players.p2.active = true;
+      slotP2Name.textContent = players.p2.name;
+      slotP2.classList.add("ready");
+      if (myRole === "p1") {
+        players.p2.targetX = p2.x ?? players.p2.targetX;
+        players.p2.targetY = p2.y ?? players.p2.targetY;
+        players.p2.dirX = p2.dirX ?? 0;
+        players.p2.dirY = p2.dirY ?? 1;
+      } else {
+        players.p2.holding = p2.holding || null;
+      }
+    } else {
+      slotP2Name.textContent = "Menunggu teman...";
+      slotP2.classList.remove("ready");
+    }
+
+    const status = room.meta?.status;
+    if (status === "playing" && !running && resultScreen.classList.contains("hidden")) {
+      selectedLevel = room.meta?.level || 1;
+      resetMatchState(selectedLevel, true);
+      if (room.world) applyWorldState(room.world);
+      running = true;
+      showScreen(gameScreen);
+      checkOrientation();
+    } else if (status === "playing" && myRole === "p2" && room.world) {
+      applyWorldState(room.world);
+    } else if (status === "finished" && room.meta?.summary && running) {
+      endMatch(room.meta.summary);
+    } else if (status === "closed" && myRole === "p2") {
+      running = false;
+      coop.leaveRoom();
+      showScreen(lobbyScreen);
+      setMpStatus("Room ditutup oleh Host.", "error");
+    }
+  });
+
+  if (myRole === "p1") {
+    coop.subscribeClientActions((act) => {
+      if (!running) return;
+      const key = `${act.tileX}_${act.tileY}`;
+      if (act.type === "interact") {
+        const changed = processInteract("p2", key);
+        if (changed) {
+          coop.syncRemoteHolding(players.p2.holding);
+          coop.syncWorldState(exportWorldState());
+        }
+      } else if (act.type === "cut") {
+        if (processCutTick(key, 0.16)) {
+          coop.syncWorldState(exportWorldState());
+        }
+      }
+    });
+  }
+}
+
+createRoomBtn.addEventListener("click", async () => {
+  setMpStatus("Membuat room...");
+  try {
+    const name = playerNameInput.value.trim() || "Chef 1";
+    const code = await coop.createRoom(name, selectedLevel);
+    gameMode = "online";
+    myRole = "p1";
+    waitingLevelBadge.textContent = `Level ${selectedLevel}`;
+    displayRoomCode.textContent = code;
+    waitingSubtitle.textContent = "Bagikan kode ini ke temanmu, lalu tekan Mulai Masak!";
+    startOnlineBtn.classList.remove("hidden");
+    bindRoomSubscription();
+    showScreen(waitingScreen);
+    setMpStatus("");
+  } catch (err) {
+    setMpStatus(err.message, "error");
+  }
+});
+
+joinRoomBtn.addEventListener("click", async () => {
+  setMpStatus("Menghubungkan ke room...");
+  try {
+    const name = playerNameInput.value.trim() || "Chef 2";
+    const res = await coop.joinRoom(roomCodeInput.value, name);
+    gameMode = "online";
+    myRole = "p2";
+    selectedLevel = res.level;
+    waitingLevelBadge.textContent = `Level ${selectedLevel}`;
+    displayRoomCode.textContent = res.code;
+    waitingSubtitle.textContent = "Berhasil bergabung! Menunggu Host memulai permainan...";
+    startOnlineBtn.classList.add("hidden");
+    bindRoomSubscription();
+    showScreen(waitingScreen);
+    setMpStatus("");
+  } catch (err) {
+    setMpStatus(err.message, "error");
+  }
+});
+
+copyCodeBtn.addEventListener("click", () => {
+  const code = displayRoomCode.textContent;
+  navigator.clipboard?.writeText(code).catch(() => {});
+  showToast(`Kode ${code} disalin!`);
+});
+
+startOnlineBtn.addEventListener("click", async () => {
+  if (myRole !== "p1") return;
+  enterFullscreenMobile();
+  resetMatchState(selectedLevel, true);
+  await coop.startMatch(exportWorldState());
+  running = true;
+  showScreen(gameScreen);
+  checkOrientation();
+});
+
+async function backToLobby() {
+  running = false;
+  resetFloatingJoystick();
+  if (gameMode === "online") {
+    await coop.leaveRoom();
+  }
+  renderLevelGrid();
+  showScreen(lobbyScreen);
+}
+
+leaveRoomBtn.addEventListener("click", backToLobby);
+exitGameBtn.addEventListener("click", backToLobby);
+backLobbyBtn.addEventListener("click", backToLobby);
+
+async function startSelectedMatch() {
+  enterFullscreenMobile();
+  if (gameMode === "online") {
+    if (myRole === "p1") {
+      resetMatchState(selectedLevel, true);
+      await coop.startMatch(exportWorldState());
+      running = true;
+      showScreen(gameScreen);
+    } else {
+      showToast("Menunggu Host memulai ulang...");
+    }
+  } else {
+    resetMatchState(selectedLevel, false);
+    running = true;
+    showScreen(gameScreen);
+  }
+}
+
+replayBtn.addEventListener("click", startSelectedMatch);
+nextLevelBtn.addEventListener("click", () => {
+  if (selectedLevel < 10) selectedLevel += 1;
+  startSelectedMatch();
+});
+
+fullscreenBtn.addEventListener("click", () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+
+// ===== CEK ORIENTASI & AUTO FULLSCREEN HP =====
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+}
+
+async function enterFullscreenMobile() {
+  if (!isMobileDevice()) return;
+  const el = document.documentElement;
+  try {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: "hide" });
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      await screen.orientation.lock("landscape");
+    }
+  } catch (_) {}
+}
+
+["click", "touchstart"].forEach((evt) => {
+  window.addEventListener(evt, () => {
+    if (running && !document.fullscreenElement && !document.webkitFullscreenElement) {
+      enterFullscreenMobile();
+    }
+  }, { passive: true });
+});
+
+function checkOrientation() {
+  if (rotateDismissed) return;
+  const isMobilePortrait = window.innerWidth < 680 && window.innerHeight > window.innerWidth;
+  rotateHint.classList.toggle("hidden", !isMobilePortrait);
+}
+window.addEventListener("resize", checkOrientation);
+dismissRotateBtn.addEventListener("click", () => {
+  rotateDismissed = true;
+  rotateHint.classList.add("hidden");
+});
+
+// ===== SERVICE WORKER (PWA / PWABUILDER) =====
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+
+// ===== BOOTSTRAP =====
+renderLevelGrid();
+if (!isFirebaseConfigured()) {
+  setMpStatus("Info: Mode Solo langsung siap main. Untuk 2P Online, isi firebaseConfig di firebase.js.");
+}
+
+loadAllAssets().then(() => {
+  requestAnimationFrame(loop);
+});

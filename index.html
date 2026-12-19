@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ff8a3d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <title>Dapur Duo — Co-op Cooking Game</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Orientasi hint untuk HP Portrait -->
+  <div id="rotateHint" class="rotate-hint hidden">
+    <div class="rotate-card">
+      <div class="rotate-icon">📱↻</div>
+      <h3>Putar HP ke Landscape</h3>
+      <p>Tampilan horizontal bikin dapur lebih lega dan kontrol jempol lebih nyaman.</p>
+      <button id="dismissRotateBtn" class="btn btn-secondary">Tetap Lanjut</button>
+    </div>
+  </div>
+
+  <!-- LOBBY / MENU UTAMA -->
+  <div id="lobbyScreen" class="overlay-screen">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <div class="badge-row">
+          <span class="pill pill-orange">10 Level</span>
+          <span class="pill pill-blue">Solo &amp; 2P Online</span>
+        </div>
+        <h1>Dapur Duo</h1>
+        <p class="subtitle">Masak burger bareng teman lewat kode room, atau taklukkan 10 level secara solo!</p>
+      </div>
+
+      <div class="lobby-grid">
+        <!-- Kolom Kiri: Pilih 10 Level & Mode Solo -->
+        <div class="panel">
+          <h2>1. Pilih Level (1–10)</h2>
+          <div id="levelGrid" class="level-grid"></div>
+          <div id="levelInfoBox" class="level-info-box"></div>
+          <button id="playSoloBtn" class="btn btn-primary btn-large">
+            🍳 Main Solo Level 1
+          </button>
+        </div>
+
+        <!-- Kolom Kanan: Multiplayer Firebase RTDB -->
+        <div class="panel">
+          <h2>2. Co-op 2 Orang (Online)</h2>
+          <div class="input-group">
+            <label for="playerNameInput">Nama Koki</label>
+            <input id="playerNameInput" type="text" maxlength="12" placeholder="Chef Keren" value="Chef" />
+          </div>
+
+          <div class="mp-actions">
+            <button id="createRoomBtn" class="btn btn-blue">Buat Room (Host)</button>
+            <div class="join-row">
+              <input id="roomCodeInput" type="text" maxlength="4" placeholder="KODE" />
+              <button id="joinRoomBtn" class="btn btn-orange">Gabung</button>
+            </div>
+          </div>
+
+          <div id="mpStatus" class="mp-status"></div>
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <span><strong>HP:</strong> Sentuh sisi kiri untuk Floating Joystick + Tombol Kanan</span>
+        <span><strong>PC:</strong> WASD Gerak • E/Spasi Ambil/Taruh • F Potong • Shift Dash</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAITING ROOM (HOST / CLIENT) -->
+  <div id="waitingScreen" class="overlay-screen hidden">
+    <div class="waiting-card">
+      <span class="pill pill-blue" id="waitingLevelBadge">Level 1</span>
+      <h2>Kode Room</h2>
+      <div id="displayRoomCode" class="room-code-big">----</div>
+      <p id="waitingSubtitle" class="subtitle">Bagikan kode ini ke temanmu untuk bergabung.</p>
+
+      <div class="players-list">
+        <div class="player-slot" id="slotP1">
+          <img src="assets/chef_blue.png" alt="Chef Biru" />
+          <div>
+            <strong id="slotP1Name">Menunggu...</strong>
+            <span class="slot-role">Host (Biru)</span>
+          </div>
+        </div>
+        <div class="player-slot" id="slotP2">
+          <img src="assets/chef_red.png" alt="Chef Merah" />
+          <div>
+            <strong id="slotP2Name">Menunggu teman...</strong>
+            <span class="slot-role">Partner (Merah)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="waiting-buttons">
+        <button id="copyCodeBtn" class="btn btn-secondary">Salin Kode</button>
+        <button id="startOnlineBtn" class="btn btn-primary hidden">Mulai Masak!</button>
+        <button id="leaveRoomBtn" class="btn btn-danger">Keluar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAMEPLAY SCREEN -->
+  <div id="gameScreen" class="game-screen hidden">
+    <!-- Top HUD -->
+    <div class="hud-top">
+      <div id="ordersBar" class="orders-bar"></div>
+      <div class="hud-right">
+        <div class="stat-pill">
+          <span class="stat-label" id="hudLevelLabel">LV 1</span>
+          <span id="scoreValue" class="stat-val">0</span>
+        </div>
+        <div class="stat-pill stat-combo hidden" id="comboPill">
+          <span class="stat-label">KOMBO</span>
+          <span id="comboValue" class="stat-val">x1</span>
+        </div>
+        <div class="stat-pill stat-timer">
+          <span class="stat-label">WAKTU</span>
+          <span id="timerValue" class="stat-val">02:00</span>
+        </div>
+        <button id="fullscreenBtn" class="icon-btn" title="Layar Penuh">⛶</button>
+        <button id="exitGameBtn" class="icon-btn" title="Keluar ke Menu">✕</button>
+      </div>
+    </div>
+
+    <!-- Canvas Area -->
+    <div class="canvas-wrap">
+      <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toastMsg" class="toast-msg hidden"></div>
+
+    <!-- Mobile Touch Controls (Floating Joystick di Separuh Kiri) -->
+    <div id="touchControls" class="touch-controls">
+      <div id="joystickZone" class="floating-joystick-zone">
+        <div id="joystickBase" class="joystick-base hidden-joy">
+          <div id="joystickKnob" class="joystick-knob"></div>
+        </div>
+      </div>
+
+      <div class="action-buttons">
+        <button id="btnDash" class="touch-btn btn-dash">
+          <span class="tb-icon">⚡</span>
+          <span class="tb-text">DASH</span>
+        </button>
+        <button id="btnCut" class="touch-btn btn-cut">
+          <span class="tb-icon">🔪</span>
+          <span class="tb-text">POTONG</span>
+        </button>
+        <button id="btnInteract" class="touch-btn btn-interact">
+          <span class="tb-icon">✋</span>
+          <span id="btnInteractLabel" class="tb-text">AMBIL</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULT / GAME OVER SCREEN -->
+  <div id="resultScreen" class="overlay-screen hidden">
+    <div class="result-card">
+      <span class="pill pill-orange" id="resultModeBadge">Level 1 • Solo</span>
+      <h2>Waktu Habis!</h2>
+      <div id="resultStars" class="stars-display">★★★</div>
+      <div class="result-stats">
+        <div>
+          <span class="r-label">Skor Akhir</span>
+          <strong id="resultScore">0</strong>
+        </div>
+        <div>
+          <span class="r-label">Pesanan Selesai</span>
+          <strong id="resultServed">0</strong>
+        </div>
+        <div>
+          <span class="r-label">Gagal / Hangus</span>
+          <strong id="resultFailed">0</strong>
+        </div>
+      </div>
+      <div class="waiting-buttons">
+        <button id="nextLevelBtn" class="btn btn-primary hidden">Level Berikutnya →</button>
+        <button id="replayBtn" class="btn btn-orange">Main Lagi</button>
+        <button id="backLobbyBtn" class="btn btn-secondary">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
