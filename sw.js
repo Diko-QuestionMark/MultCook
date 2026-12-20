@@ -1,4 +1,4 @@
-const CACHE_NAME = "dapur-duo-v5";
+const CACHE_NAME = "dapur-duo-v6";
 const CORE_ASSETS = [
   "./",
   "./index.html",
