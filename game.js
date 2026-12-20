@@ -370,6 +370,7 @@ const dismissRotateBtn = document.getElementById("dismissRotateBtn");
 
 const levelGrid = document.getElementById("levelGrid");
 const levelInfoBox = document.getElementById("levelInfoBox");
+const botToggleCheckbox = document.getElementById("botToggleCheckbox");
 const playSoloBtn = document.getElementById("playSoloBtn");
 const createRoomBtn = document.getElementById("createRoomBtn");
 const joinRoomBtn = document.getElementById("joinRoomBtn");
@@ -427,6 +428,8 @@ let gameMode = "solo"; // "solo" | "online"
 let myRole = "p1";     // "p1" | "p2"
 let running = false;
 let rotateDismissed = false;
+let botEnabled = true;
+const botState = { task: null, path: [], thinkCooldown: 0 };
 
 let stations = {};
 let orders = [];
@@ -696,8 +699,13 @@ function resetMatchState(levelNum, isOnline) {
   players.p2.dirX = 0;
   players.p2.dirY = 1;
   players.p2.holding = null;
-  players.p2.active = isOnline;
+  const useBot = !isOnline && botEnabled;
+  players.p2.active = isOnline || useBot;
+  players.p2.name = useBot ? "BOT" : players.p2.name;
   players.p2.moving = false;
+  botState.task = null;
+  botState.path = [];
+  botState.thinkCooldown = 0.6;
 
   hudLevelLabel.textContent = `LV ${selectedLevel}`;
   spawnOrder();
@@ -1149,6 +1157,288 @@ function updateWorldSimulation(dt) {
   }
 }
 
+
+// ===== AI BOT PARTNER (PENGGANTI PLAYER 2 SAAT MAIN SOLO) =====
+function findBotPath(startCol, startRow, targetStation) {
+  // Cari tile lantai ('.') yang bersebelahan langsung dengan stasiun tujuan
+  const goals = [];
+  for (const [dc, dr] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+    const nc = targetStation.col + dc;
+    const nr = targetStation.row + dr;
+    if (nc >= 0 && nc < COLS && nr >= 0 && nr < ROWS && KITCHEN_LAYOUT[nr][nc] === ".") {
+      goals.push(`${nc}_${nr}`);
+    }
+  }
+  if (!goals.length) return null;
+  const goalSet = new Set(goals);
+  const startKey = `${startCol}_${startRow}`;
+  if (goalSet.has(startKey)) return [];
+
+  const queue = [[startCol, startRow]];
+  const prev = new Map([[startKey, null]]);
+  let foundKey = null;
+
+  while (queue.length > 0) {
+    const [c, r] = queue.shift();
+    for (const [dc, dr] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const nc = c + dc;
+      const nr = r + dr;
+      if (nc < 0 || nc >= COLS || nr < 0 || nr >= ROWS) continue;
+      if (KITCHEN_LAYOUT[nr][nc] !== ".") continue;
+      const nk = `${nc}_${nr}`;
+      if (prev.has(nk)) continue;
+      prev.set(nk, `${c}_${r}`);
+      if (goalSet.has(nk)) {
+        foundKey = nk;
+        break;
+      }
+      queue.push([nc, nr]);
+    }
+    if (foundKey) break;
+  }
+
+  if (!foundKey) return null;
+  const path = [];
+  let cur = foundKey;
+  while (cur && cur !== startKey) {
+    const [cc, rr] = cur.split("_").map(Number);
+    path.unshift({ x: cc * TILE + TILE / 2, y: rr * TILE + TILE / 2 });
+    cur = prev.get(cur);
+  }
+  return path;
+}
+
+function findStation(predicate) {
+  let best = null;
+  let bestDist = Infinity;
+  const bot = players.p2;
+  for (const [key, st] of Object.entries(stations)) {
+    if (!predicate(st, key)) continue;
+    const d = Math.hypot(st.col * TILE + 32 - bot.x, st.row * TILE + 32 - bot.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = { key, st };
+    }
+  }
+  return best;
+}
+
+function countAvailableItem(itemType) {
+  let n = 0;
+  for (const st of Object.values(stations)) {
+    if (st.item?.kind === "item" && st.item.type === itemType) n++;
+  }
+  if (players.p1.holding?.kind === "item" && players.p1.holding.type === itemType) n++;
+  if (players.p2.holding?.kind === "item" && players.p2.holding.type === itemType) n++;
+  return n;
+}
+
+function decideBotTask() {
+  const bot = players.p2;
+  const held = bot.holding;
+
+  // A. Jika bot sedang memegang barang -> tuntaskan tujuannya dulu
+  if (held) {
+    // 1. Pegang piring
+    if (held.kind === "plate") {
+      if (matchRecipe(held, orders) >= 0) {
+        const deliv = findStation((s) => s.type === "delivery");
+        if (deliv) return { action: "interact", target: deliv };
+      }
+      // Cari bahan yang masih kurang untuk pesanan terdepan
+      const primaryOrder = orders[0];
+      if (primaryOrder) {
+        const rec = RECIPES[primaryOrder.recipeId];
+        const missing = rec.ingredients.filter((ing) => !held.contents.includes(ing));
+        if (missing.length > 0) {
+          for (const ing of missing) {
+            if (ing === "bun") {
+              const bunCrate = findStation((s) => s.type === "crate_bun");
+              if (bunCrate) return { action: "interact", target: bunCrate };
+            }
+            const readySt = findStation((s) => s.item?.kind === "item" && s.item.type === ing);
+            if (readySt) return { action: "interact", target: readySt };
+          }
+        }
+      }
+      // Taruh piring di meja kosong tengah/counter agar tidak mengganggu
+      const emptyCounter = findStation((s) => s.type === "counter" && !s.item && s.row === 2)
+        || findStation((s) => s.type === "counter" && !s.item);
+      if (emptyCounter) return { action: "interact", target: emptyCounter };
+    }
+
+    // 2. Pegang daging gosong -> buang ke tong sampah
+    if (held.kind === "item" && held.type === "patty_burnt") {
+      const trash = findStation((s) => s.type === "trash");
+      if (trash) return { action: "interact", target: trash };
+    }
+
+    // 3. Pegang daging mentah -> taruh di kompor kosong
+    if (held.kind === "item" && held.type === "patty_raw") {
+      const stove = findStation((s) => s.type === "stove" && !s.item);
+      if (stove) return { action: "interact", target: stove };
+    }
+
+    // 4. Pegang sayur utuh -> taruh di talenan kosong
+    if (held.kind === "item" && CUTTABLE[held.type]) {
+      const board = findStation((s) => s.type === "cutting" && !s.item);
+      if (board) return { action: "interact", target: board };
+    }
+
+    // 5. Pegang bahan siap saji -> gabung ke piring di meja jika butuh, atau taruh di meja tengah
+    if (held.kind === "item" && PLATE_ALLOWED.has(held.type)) {
+      const plateSt = findStation((s) => s.item?.kind === "plate" && !s.item.contents.includes(held.type));
+      if (plateSt) return { action: "interact", target: plateSt };
+      const midCounter = findStation((s) => s.type === "counter" && !s.item && s.row === 2)
+        || findStation((s) => s.type === "counter" && !s.item);
+      if (midCounter) return { action: "interact", target: midCounter };
+    }
+
+    // Fallback: taruh di meja kosong mana saja
+    const anyEmpty = findStation((s) => s.type === "counter" && !s.item);
+    if (anyEmpty) return { action: "interact", target: anyEmpty };
+    return null;
+  }
+
+  // B. Tangan bot kosong -> pilih tugas prioritas tertinggi
+  // 1. Selamatkan daging matang di kompor sebelum gosong / bersihkan daging gosong
+  const urgentStove = findStation(
+    (s) => s.type === "stove" && s.item?.kind === "item" &&
+      (s.item.type === "patty_burnt" || (s.item.type === "patty_cooked" && s.progress > 0.25))
+  );
+  if (urgentStove) return { action: "interact", target: urgentStove };
+
+  // 2. Ambil piring yang sudah jadi burger sesuai pesanan untuk langsung diantar
+  const readyPlate = findStation((s) => s.item?.kind === "plate" && matchRecipe(s.item, orders) >= 0);
+  if (readyPlate) return { action: "interact", target: readyPlate };
+
+  // 3. Potong sayur yang sudah ada di atas talenan
+  const uncutBoard = findStation((s) => s.type === "cutting" && s.item?.kind === "item" && CUTTABLE[s.item.type]);
+  if (uncutBoard) return { action: "cut", target: uncutBoard };
+
+  // 4. Cek kebutuhan pesanan aktif
+  const needed = { patty_cooked: 0, tomato_sliced: 0, lettuce_sliced: 0 };
+  for (const ord of orders) {
+    const rec = RECIPES[ord.recipeId];
+    if (!rec) continue;
+    for (const ing of rec.ingredients) {
+      if (ing in needed) needed[ing]++;
+    }
+  }
+
+  // 5. Masak daging mentah jika kompor kosong dan stok daging matang kurang
+  const rawCooking = Object.values(stations).filter((s) => s.type === "stove" && s.item?.type === "patty_raw").length;
+  if (needed.patty_cooked > countAvailableItem("patty_cooked") + rawCooking) {
+    const emptyStove = findStation((s) => s.type === "stove" && !s.item);
+    const meatCrate = findStation((s) => s.type === "crate_patty");
+    if (emptyStove && meatCrate) return { action: "interact", target: meatCrate };
+  }
+
+  // 6. Ambil & potong tomat/selada jika stok potongan kurang
+  const emptyBoard = findStation((s) => s.type === "cutting" && !s.item);
+  if (emptyBoard) {
+    if (needed.tomato_sliced > countAvailableItem("tomato_sliced")) {
+      const tCrate = findStation((s) => s.type === "crate_tomato");
+      if (tCrate) return { action: "interact", target: tCrate };
+    }
+    if (needed.lettuce_sliced > countAvailableItem("lettuce_sliced")) {
+      const lCrate = findStation((s) => s.type === "crate_lettuce");
+      if (lCrate) return { action: "interact", target: lCrate };
+    }
+  }
+
+  // 7. Jika bahan untuk pesanan pertama sudah siap, ambil piring untuk merakit & antar!
+  const firstOrd = orders[0];
+  if (firstOrd) {
+    const rec = RECIPES[firstOrd.recipeId];
+    const readyToAssemble = rec.ingredients.every((ing) => ing === "bun" || countAvailableItem(ing) > 0);
+    if (readyToAssemble) {
+      const existingPlate = findStation((s) => s.item?.kind === "plate");
+      if (existingPlate) return { action: "interact", target: existingPlate };
+      const platesSt = findStation((s) => s.type === "plates");
+      if (platesSt) return { action: "interact", target: platesSt };
+    }
+  }
+
+  return null;
+}
+
+function updateBotPartner(dt) {
+  const bot = players.p2;
+  if (!bot.active) return;
+
+  if (botState.thinkCooldown > 0) {
+    botState.thinkCooldown -= dt;
+    bot.moving = false;
+    return;
+  }
+
+  if (!botState.task) {
+    const nextTask = decideBotTask();
+    if (!nextTask) {
+      bot.moving = false;
+      botState.thinkCooldown = 0.25;
+      return;
+    }
+    const sc = Math.floor(bot.x / TILE);
+    const sr = Math.floor(bot.y / TILE);
+    const path = findBotPath(sc, sr, nextTask.target.st);
+    if (path === null) {
+      botState.thinkCooldown = 0.35;
+      return;
+    }
+    botState.task = nextTask;
+    botState.path = path;
+  }
+
+  // Jalan mengikuti waypoint BFS
+  if (botState.path.length > 0) {
+    const wp = botState.path[0];
+    const dx = wp.x - bot.x;
+    const dy = wp.y - bot.y;
+    const dist = Math.hypot(dx, dy);
+    const botSpeed = 148;
+
+    if (dist <= 5) {
+      bot.x = wp.x;
+      bot.y = wp.y;
+      botState.path.shift();
+    } else {
+      const mx = dx / dist;
+      const my = dy / dist;
+      bot.dirX = mx;
+      bot.dirY = my;
+      bot.moving = true;
+      const nx = bot.x + mx * botSpeed * dt;
+      const ny = bot.y + my * botSpeed * dt;
+      if (isWalkable(nx, bot.y)) bot.x = nx;
+      if (isWalkable(bot.x, ny)) bot.y = ny;
+    }
+    return;
+  }
+
+  // Sudah sampai di sebelah stasiun tujuan -> hadap stasiun & eksekusi aksi
+  bot.moving = false;
+  const st = botState.task.target.st;
+  const dx = st.col * TILE + 32 - bot.x;
+  const dy = st.row * TILE + 32 - bot.y;
+  const len = Math.hypot(dx, dy) || 1;
+  bot.dirX = dx / len;
+  bot.dirY = dy / len;
+
+  if (botState.task.action === "cut") {
+    const stillCutting = processCutTick(botState.task.target.key, dt * 0.9);
+    if (!stillCutting) {
+      botState.task = null;
+      botState.thinkCooldown = 0.2;
+    }
+  } else {
+    processInteract("p2", botState.task.target.key);
+    botState.task = null;
+    botState.thinkCooldown = 0.22;
+  }
+}
+
 // ===== RENDER CANVAS =====
 function drawItemVisual(item, x, y, size = 38) {
   if (!item) return;
@@ -1308,7 +1598,7 @@ function renderGame() {
           drawItemVisual(p.holding, holdX, holdY, 34);
         }
 
-        if (gameMode === "online") {
+        if (gameMode === "online" || (!isP1 && botEnabled)) {
           ctx.font = "800 11px Nunito, sans-serif";
           ctx.textAlign = "center";
           ctx.fillStyle = "rgba(34, 20, 12, 0.78)";
@@ -1418,7 +1708,7 @@ function endMatch(summaryOverride = null) {
   saveLevelStar(selectedLevel, starCount);
   renderLevelGrid();
 
-  resultModeBadge.textContent = `Level ${selectedLevel} • ${gameMode === "online" ? "Co-op 2P" : "Solo"}`;
+  resultModeBadge.textContent = `Level ${selectedLevel} • ${gameMode === "online" ? "Co-op 2P" : (botEnabled ? "Solo + Bot" : "Solo")}`;
   resultStars.textContent = "★".repeat(starCount) + "☆".repeat(3 - starCount);
   resultScore.textContent = String(finalScore);
   resultServed.textContent = String(finalServed);
@@ -1439,6 +1729,7 @@ function loop(now) {
   if (running) {
     updateLocalPlayer(dt);
     updateRemotePlayer(dt);
+    if (gameMode === "solo" && botEnabled) updateBotPartner(dt);
 
     if (gameMode === "solo" || myRole === "p1") {
       updateWorldSimulation(dt);
@@ -1471,8 +1762,11 @@ function loop(now) {
 }
 
 // ===== LOBBY & ONLINE EVENT HANDLERS =====
+botToggleCheckbox?.addEventListener("change", () => { botEnabled = botToggleCheckbox.checked; });
+
 playSoloBtn.addEventListener("click", () => {
   enterFullscreenMobile();
+  botEnabled = Boolean(botToggleCheckbox?.checked);
   gameMode = "solo";
   myRole = "p1";
   players.p1.name = playerNameInput.value.trim() || "Chef";
