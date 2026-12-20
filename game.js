@@ -56,8 +56,8 @@ const LEVELS = {
     duration: 120,
     orderInterval: 13.0,
     maxOrders: 3,
-    cookTime: 3.6,
-    burnTime: 7.5,
+    cookTime: 6.5,
+    burnTime: 9.0,
     orderTimeMult: 1.15,
     recipePool: ["burger_plain", "burger_plain", "burger_lettuce"],
     stars: [80, 140, 200]
@@ -68,8 +68,8 @@ const LEVELS = {
     duration: 130,
     orderInterval: 11.8,
     maxOrders: 4,
-    cookTime: 3.6,
-    burnTime: 7.0,
+    cookTime: 6.3,
+    burnTime: 8.6,
     orderTimeMult: 1.1,
     recipePool: ["burger_plain", "burger_lettuce", "burger_tomato"],
     stars: [100, 180, 250]
@@ -80,8 +80,8 @@ const LEVELS = {
     duration: 140,
     orderInterval: 10.8,
     maxOrders: 4,
-    cookTime: 3.5,
-    burnTime: 6.5,
+    cookTime: 6.1,
+    burnTime: 8.2,
     orderTimeMult: 1.05,
     recipePool: ["burger_plain", "burger_lettuce", "burger_tomato", "burger_veggie"],
     stars: [120, 210, 300]
@@ -92,8 +92,8 @@ const LEVELS = {
     duration: 150,
     orderInterval: 10.0,
     maxOrders: 4,
-    cookTime: 3.5,
-    burnTime: 6.2,
+    cookTime: 5.9,
+    burnTime: 7.8,
     orderTimeMult: 1.0,
     recipePool: ["burger_plain", "burger_lettuce", "burger_tomato", "burger_deluxe"],
     stars: [140, 240, 340]
@@ -104,8 +104,8 @@ const LEVELS = {
     duration: 150,
     orderInterval: 9.2,
     maxOrders: 5,
-    cookTime: 3.4,
-    burnTime: 5.8,
+    cookTime: 5.7,
+    burnTime: 7.4,
     orderTimeMult: 0.95,
     recipePool: ["burger_plain", "burger_lettuce", "burger_tomato", "burger_veggie", "burger_deluxe"],
     stars: [160, 270, 380]
@@ -116,8 +116,8 @@ const LEVELS = {
     duration: 160,
     orderInterval: 8.6,
     maxOrders: 5,
-    cookTime: 3.1,
-    burnTime: 5.0,
+    cookTime: 5.5,
+    burnTime: 7.0,
     orderTimeMult: 0.92,
     recipePool: ["burger_lettuce", "burger_tomato", "burger_veggie", "burger_deluxe"],
     stars: [180, 300, 420]
@@ -128,8 +128,8 @@ const LEVELS = {
     duration: 165,
     orderInterval: 8.0,
     maxOrders: 5,
-    cookTime: 3.0,
-    burnTime: 4.8,
+    cookTime: 5.4,
+    burnTime: 6.6,
     orderTimeMult: 0.88,
     recipePool: ["burger_lettuce", "burger_tomato", "burger_deluxe", "burger_deluxe"],
     stars: [200, 340, 470]
@@ -140,8 +140,8 @@ const LEVELS = {
     duration: 170,
     orderInterval: 7.4,
     maxOrders: 6,
-    cookTime: 2.9,
-    burnTime: 4.5,
+    cookTime: 5.3,
+    burnTime: 6.2,
     orderTimeMult: 0.84,
     recipePool: ["burger_tomato", "burger_lettuce", "burger_veggie", "burger_deluxe", "burger_deluxe"],
     stars: [220, 370, 520]
@@ -152,8 +152,8 @@ const LEVELS = {
     duration: 175,
     orderInterval: 6.9,
     maxOrders: 6,
-    cookTime: 2.8,
-    burnTime: 4.2,
+    cookTime: 5.1,
+    burnTime: 5.8,
     orderTimeMult: 0.8,
     recipePool: ["burger_lettuce", "burger_tomato", "burger_deluxe", "burger_deluxe", "burger_deluxe"],
     stars: [250, 410, 570]
@@ -164,8 +164,8 @@ const LEVELS = {
     duration: 180,
     orderInterval: 6.3,
     maxOrders: 6,
-    cookTime: 2.7,
-    burnTime: 3.9,
+    cookTime: 5.0,
+    burnTime: 5.5,
     orderTimeMult: 0.76,
     recipePool: ["burger_veggie", "burger_lettuce", "burger_tomato", "burger_deluxe", "burger_deluxe", "burger_deluxe"],
     stars: [280, 460, 640]
@@ -927,7 +927,7 @@ function processCutTick(tileKey, dt) {
   if (!nextType) return false;
 
   const prevStep = Math.floor(st.progress * 5);
-  st.progress += dt / 1.1;
+  st.progress += dt / 1.3;
   const curStep = Math.floor(st.progress * 5);
   if (curStep > prevStep) {
     sfx.chop();
