@@ -1,4 +1,4 @@
-const CACHE_NAME = "dapur-duo-v7";
+const CACHE_NAME = "dapur-duo-v8";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -22,7 +22,6 @@ const CORE_ASSETS = [
   "./assets/floor_tile.png",
   "./assets/counter_wood.png",
   "./assets/station_crate.png",
-  "./assets/station_utility.png",
   "./assets/station_delivery.png",
   "./assets/station_stove.png",
   "./assets/station_cutting.png",
@@ -34,8 +33,6 @@ const CORE_ASSETS = [
   "./assets/tomato_sliced.png",
   "./assets/lettuce_whole.png",
   "./assets/lettuce_sliced.png",
-  "./assets/plate.png",
-  "./assets/burger_done.png",
   "./assets/burger_bun_only.png",
   "./assets/burger_patty.png",
   "./assets/burger_lettuce.png",
@@ -44,7 +41,11 @@ const CORE_ASSETS = [
   "./assets/burger_patty_lettuce.png",
   "./assets/burger_patty_tomato.png",
   "./assets/burger_complete.png",
-  "./assets/trash_bin.png"
+  "./assets/trash_bin.png",
+  "./assets/customer_1.png",
+  "./assets/customer_2.png",
+  "./assets/customer_3.png",
+  "./assets/customer_4.png"
 ];
 
 self.addEventListener("install", (event) => {

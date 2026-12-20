@@ -6,8 +6,19 @@ import { FirebaseCoopClient, isFirebaseConfigured } from "./firebase.js";
 const TILE = 64;
 const COLS = 10;
 const ROWS = 6;
-const CANVAS_W = COLS * TILE; // 640
-const CANVAS_H = ROWS * TILE; // 384
+const KITCHEN_W = COLS * TILE; // 640
+const CUSTOMER_LANE_W = 148;   // teras luar kanan untuk pelanggan berjalan menuju conveyor
+const CANVAS_W = KITCHEN_W + CUSTOMER_LANE_W; // 788
+const CANVAS_H = ROWS * TILE;  // 384
+
+const CUSTOMER_SLOTS = [
+  { x: 678, y: 162 }, // depan conveyor atas
+  { x: 678, y: 226 }, // depan conveyor bawah
+  { x: 684, y: 100 }, // sisi atas conveyor
+  { x: 684, y: 288 }, // sisi bawah conveyor
+  { x: 734, y: 158 }, // antre di belakang slot 0
+  { x: 734, y: 226 }  // antre di belakang slot 1
+];
 
 // ===== RESEP MENU =====
 const RECIPES = {
@@ -124,7 +135,7 @@ const LEVELS = {
   },
   7: {
     title: "Serbuan Pelanggan",
-    desc: "Pesanan beruntun • Fokus manajemen piring",
+    desc: "Pesanan beruntun • Fokus ritme rakit burger",
     duration: 165,
     orderInterval: 8.0,
     maxOrders: 5,
@@ -173,13 +184,13 @@ const LEVELS = {
 };
 
 // ===== MAP DAPUR SEIMBANG (10x6) =====
-// Atas: 2 Kompor (S) + Piring (P)
+// Atas: 2 Kompor (S) + Meja Kosong ekstra (tanpa piring, roti langsung jadi wadah burger)
 // Kiri: Roti (B) & Daging (M) dipisah meja kosong (C)
 // Tengah: 3 Meja Pulau (CCC) luas untuk rakit & oper
 // Kanan: 2 Ban Berjalan Antar Pesanan (D)
 // Bawah: Tomat (T), 2 Talenan (K), Selada (L) berjarak, Tong Sampah (X) langsung di lantai
 const KITCHEN_LAYOUT = [
-  "CSCCPCSCCC",
+  "CSCCCCSCCC",
   "B........C",
   "C..CCC...D",
   "M........D",
@@ -203,7 +214,7 @@ const CUTTABLE = {
   lettuce_whole: "lettuce_sliced"
 };
 
-const PLATE_ALLOWED = new Set(["bun", "patty_cooked", "tomato_sliced", "lettuce_sliced"]);
+const BURGER_FILLINGS = new Set(["patty_cooked", "tomato_sliced", "lettuce_sliced"]);
 
 // ===== PROGRES BINTANG LOKAL =====
 const STORAGE_KEY = "dapur_duo_stars_v1";
@@ -285,7 +296,6 @@ const ASSET_FILES = {
   floor_tile: "assets/floor_tile.png",
   counter_wood: "assets/counter_wood.png",
   station_crate: "assets/station_crate.png",
-  station_utility: "assets/station_utility.png",
   station_delivery: "assets/station_delivery.png",
   station_stove: "assets/station_stove.png",
   station_cutting: "assets/station_cutting.png",
@@ -297,8 +307,6 @@ const ASSET_FILES = {
   tomato_sliced: "assets/tomato_sliced.png",
   lettuce_whole: "assets/lettuce_whole.png",
   lettuce_sliced: "assets/lettuce_sliced.png",
-  plate: "assets/plate.png",
-  burger_done: "assets/burger_done.png",
   burger_bun_only: "assets/burger_bun_only.png",
   burger_patty: "assets/burger_patty.png",
   burger_lettuce: "assets/burger_lettuce.png",
@@ -307,7 +315,11 @@ const ASSET_FILES = {
   burger_patty_lettuce: "assets/burger_patty_lettuce.png",
   burger_patty_tomato: "assets/burger_patty_tomato.png",
   burger_complete: "assets/burger_complete.png",
-  trash_bin: "assets/trash_bin.png"
+  trash_bin: "assets/trash_bin.png",
+  customer_1: "assets/customer_1.png",
+  customer_2: "assets/customer_2.png",
+  customer_3: "assets/customer_3.png",
+  customer_4: "assets/customer_4.png"
 };
 
 const sprites = {};
@@ -331,33 +343,47 @@ function loadAllAssets() {
   );
 }
 
-// ===== HELPER ITEM & PIRING =====
+// ===== HELPER ITEM & BURGER (TANPA PIRING — ROTI SEBAGAI WADAH) =====
 function createItem(type) {
   return { kind: "item", type };
 }
 
-function createPlate(contents = []) {
-  return { kind: "plate", contents: [...contents] };
+function createBurger(contents = ["bun"]) {
+  return { kind: "burger", contents: Array.from(new Set(["bun", ...contents])) };
 }
 
-function tryAddToPlate(plate, item) {
-  if (!plate || plate.kind !== "plate" || !item || item.kind !== "item") return false;
-  if (!PLATE_ALLOWED.has(item.type)) return false;
-  if (plate.contents.includes(item.type)) return false;
-  plate.contents.push(item.type);
+function tryAddToBurger(burger, item) {
+  if (!burger || burger.kind !== "burger" || !item || item.kind !== "item") return false;
+  if (!BURGER_FILLINGS.has(item.type)) return false;
+  if (burger.contents.includes(item.type)) return false;
+  burger.contents.push(item.type);
   return true;
 }
 
-function matchRecipe(plate, orders) {
-  if (!plate || plate.kind !== "plate" || !plate.contents?.length) return -1;
-  const sortedPlate = [...plate.contents].sort().join("|");
+function matchRecipe(burger, orders) {
+  if (!burger || burger.kind !== "burger" || !burger.contents?.length) return -1;
+  const sortedBurger = [...burger.contents].sort().join("|");
   for (let i = 0; i < orders.length; i++) {
     const rec = RECIPES[orders[i].recipeId];
     if (!rec) continue;
     const sortedRec = [...rec.ingredients].sort().join("|");
-    if (sortedPlate === sortedRec) return i;
+    if (sortedBurger === sortedRec) return i;
   }
   return -1;
+}
+
+function getBurgerSpriteKey(contents = []) {
+  const hasPatty = contents.includes("patty_cooked");
+  const hasLettuce = contents.includes("lettuce_sliced");
+  const hasTomato = contents.includes("tomato_sliced");
+  if (hasPatty && hasLettuce && hasTomato) return "burger_complete";
+  if (hasPatty && hasLettuce) return "burger_patty_lettuce";
+  if (hasPatty && hasTomato) return "burger_patty_tomato";
+  if (hasPatty) return "burger_patty";
+  if (hasLettuce && hasTomato) return "burger_veggie";
+  if (hasLettuce) return "burger_lettuce";
+  if (hasTomato) return "burger_tomato";
+  return "burger_bun_only";
 }
 
 // ===== DOM ELEMENTS =====
@@ -433,6 +459,9 @@ const botState = { task: null, path: [], thinkCooldown: 0 };
 
 let stations = {};
 let orders = [];
+let customerActors = [];
+let lastSpawnedCustId = 0;
+let lastKnownServedCount = 0;
 let particles = [];
 let floatingTexts = [];
 let score = 0;
@@ -637,7 +666,6 @@ function buildStations() {
         L: "crate_lettuce",
         K: "cutting",
         S: "stove",
-        P: "plates",
         D: "delivery",
         X: "trash"
       };
@@ -658,12 +686,141 @@ function spawnOrder() {
   const recipeId = cfg.recipePool[Math.floor(Math.random() * cfg.recipePool.length)];
   const rec = RECIPES[recipeId];
   const dur = Math.round(rec.duration * (cfg.orderTimeMult || 1));
+
+  // Pilih karakter pelanggan acak (hindari sama persis berturut-turut)
+  let custId = 1 + Math.floor(Math.random() * 4);
+  if (custId === lastSpawnedCustId) custId = (custId % 4) + 1;
+  lastSpawnedCustId = custId;
+
+  // Cari slot antrean kosong terdekat ke conveyor
+  const usedSlots = new Set(orders.map((o) => o.slot));
+  let slot = 0;
+  for (let s = 0; s < CUSTOMER_SLOTS.length; s++) {
+    if (!usedSlots.has(s)) {
+      slot = s;
+      break;
+    }
+  }
+
   orders.push({
     id: nextOrderSeq++,
     recipeId,
     timeLeft: dur,
-    maxTime: dur
+    maxTime: dur,
+    custId,
+    slot
   });
+  syncCustomerActorsFromOrders();
+}
+
+function markCustomerLeaving(orderId, outcome, burgerKey = null) {
+  const actor = customerActors.find((a) => a.orderId === orderId && (a.state === "walking_in" || a.state === "waiting"));
+  if (!actor) return;
+  actor.state = outcome === "happy" ? "leaving_happy" : "leaving_angry";
+  actor.facing = "right";
+  actor.servedBurgerKey = burgerKey;
+  actor.targetX = CANVAS_W + 52;
+  actor.targetY = actor.y;
+  actor.leaveTimer = 0;
+  if (outcome === "happy") {
+    spawnBurst(actor.x, actor.y - 24, "#ff7eb6", 8);
+  } else {
+    spawnBurst(actor.x, actor.y - 24, "#ff4d4d", 8);
+  }
+}
+
+function syncCustomerActorsFromOrders() {
+  const activeOrderIds = new Set(orders.map((o) => o.id));
+  const servedIncreased = servedCount > lastKnownServedCount;
+  lastKnownServedCount = servedCount;
+
+  // 1. Jika ada aktor yang order-nya hilang (mis. di sisi Client 2P), jalankan animasi pergi
+  for (const actor of customerActors) {
+    if ((actor.state === "walking_in" || actor.state === "waiting") && !activeOrderIds.has(actor.orderId)) {
+      const rec = RECIPES[actor.recipeId];
+      const bKey = rec ? getBurgerSpriteKey(rec.ingredients) : "burger_patty";
+      markCustomerLeaving(actor.orderId, servedIncreased ? "happy" : "angry", servedIncreased ? bKey : null);
+    }
+  }
+
+  // 2. Pastikan setiap pesanan aktif punya aktor pelanggan (spawn dari luar layar kanan!)
+  for (let i = 0; i < orders.length; i++) {
+    const ord = orders[i];
+    const slotIdx = typeof ord.slot === "number" ? ord.slot : (i % CUSTOMER_SLOTS.length);
+    const slotPos = CUSTOMER_SLOTS[slotIdx] || CUSTOMER_SLOTS[0];
+    let actor = customerActors.find((a) => a.orderId === ord.id);
+    if (!actor) {
+      // Mulai dari luar layar sebelah kanan agar pelanggan berjalan masuk mendekati conveyor
+      const startX = CANVAS_W + 38 + (i * 22);
+      const startY = Math.max(76, Math.min(CANVAS_H - 64, slotPos.y + (Math.random() * 26 - 13)));
+      actor = {
+        orderId: ord.id,
+        custId: ord.custId || ((ord.id % 4) + 1),
+        recipeId: ord.recipeId,
+        slot: slotIdx,
+        x: startX,
+        y: startY,
+        targetX: slotPos.x,
+        targetY: slotPos.y,
+        state: "walking_in",
+        facing: "left",
+        servedBurgerKey: null,
+        timeRatio: 1,
+        bobPhase: Math.random() * Math.PI * 2,
+        leaveTimer: 0
+      };
+      customerActors.push(actor);
+    } else {
+      actor.targetX = slotPos.x;
+      actor.targetY = slotPos.y;
+      actor.timeRatio = Math.max(0, Math.min(1, ord.timeLeft / (ord.maxTime || 1)));
+    }
+  }
+}
+
+function updateCustomerActors(dt) {
+  syncCustomerActorsFromOrders();
+
+  for (let i = customerActors.length - 1; i >= 0; i--) {
+    const a = customerActors[i];
+    a.bobPhase += dt * (a.state === "waiting" ? (a.timeRatio < 0.28 ? 11 : 3.6) : 10);
+
+    if (a.state === "walking_in") {
+      const dx = a.targetX - a.x;
+      const dy = a.targetY - a.y;
+      const dist = Math.hypot(dx, dy);
+      const speed = 88;
+      if (dist <= 3) {
+        a.x = a.targetX;
+        a.y = a.targetY;
+        a.state = "waiting";
+        a.facing = "left";
+      } else {
+        a.x += (dx / dist) * speed * dt;
+        a.y += (dy / dist) * speed * dt;
+        a.facing = dx > 1 ? "right" : "left";
+      }
+    } else if (a.state === "waiting") {
+      // Jika slot maju (misalnya antrean belakang maju ke depan), berjalan pelan ke slot baru
+      const dx = a.targetX - a.x;
+      const dy = a.targetY - a.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 3) {
+        const speed = 78;
+        a.x += (dx / dist) * speed * dt;
+        a.y += (dy / dist) * speed * dt;
+      }
+      a.facing = "left";
+    } else if (a.state === "leaving_happy" || a.state === "leaving_angry") {
+      a.leaveTimer += dt;
+      const speed = a.state === "leaving_happy" ? 105 : 138;
+      a.x += speed * dt;
+      a.facing = "right";
+      if (a.x > CANVAS_W + 46 || a.leaveTimer > 4.5) {
+        customerActors.splice(i, 1);
+      }
+    }
+  }
 }
 
 function resetMatchState(levelNum, isOnline) {
@@ -671,6 +828,9 @@ function resetMatchState(levelNum, isOnline) {
   const cfg = LEVELS[selectedLevel];
   buildStations();
   orders = [];
+  customerActors = [];
+  lastSpawnedCustId = 0;
+  lastKnownServedCount = 0;
   particles = [];
   floatingTexts = [];
   score = 0;
@@ -778,11 +938,7 @@ function processInteract(role, tileKey) {
   // 1. Tempat Sampah
   if (st.type === "trash") {
     if (held) {
-      if (held.kind === "plate") {
-        p.holding = createPlate([]);
-      } else {
-        p.holding = null;
-      }
+      p.holding = null;
       sfx.drop();
       spawnBurst(st.col * TILE + 32, st.row * TILE + 32, "#8c7a6b", 8);
       return true;
@@ -792,7 +948,7 @@ function processInteract(role, tileKey) {
 
   // 2. Conveyor Belt Antar Pesanan (Delivery)
   if (st.type === "delivery") {
-    if (held && held.kind === "plate") {
+    if (held && held.kind === "burger") {
       const idx = matchRecipe(held, orders);
       if (idx >= 0) {
         const ord = orders[idx];
@@ -802,6 +958,9 @@ function processInteract(role, tileKey) {
         const gained = rec.points + bonus;
         score += gained;
         servedCount += 1;
+        lastKnownServedCount = servedCount;
+        const servedKey = getBurgerSpriteKey(held.contents);
+        markCustomerLeaving(ord.id, "happy", servedKey);
         orders.splice(idx, 1);
         p.holding = null;
         sfx.serve();
@@ -819,38 +978,30 @@ function processInteract(role, tileKey) {
     return false;
   }
 
-  // 3. Kotak Bahan (Crate)
+  // 3. Kotak Roti (langsung jadi wadah rakitan burger!)
+  if (st.type === "crate_bun") {
+    if (!held) {
+      p.holding = createBurger(["bun"]);
+      sfx.pickup();
+      return true;
+    }
+    if (held.kind === "item" && BURGER_FILLINGS.has(held.type)) {
+      p.holding = createBurger(["bun", held.type]);
+      sfx.pickup();
+      return true;
+    }
+    return false;
+  }
+
+  // 4. Kotak Bahan Lain (Daging, Tomat, Selada)
   const crateMap = {
-    crate_bun: "bun",
     crate_patty: "patty_raw",
     crate_tomato: "tomato_whole",
     crate_lettuce: "lettuce_whole"
   };
   if (crateMap[st.type]) {
-    const itemType = crateMap[st.type];
     if (!held) {
-      p.holding = createItem(itemType);
-      sfx.pickup();
-      return true;
-    }
-    if (held.kind === "plate" && PLATE_ALLOWED.has(itemType)) {
-      if (tryAddToPlate(held, createItem(itemType))) {
-        sfx.pickup();
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // 4. Tumpukan Piring
-  if (st.type === "plates") {
-    if (!held) {
-      p.holding = createPlate([]);
-      sfx.pickup();
-      return true;
-    }
-    if (held.kind === "item" && PLATE_ALLOWED.has(held.type)) {
-      p.holding = createPlate([held.type]);
+      p.holding = createItem(crateMap[st.type]);
       sfx.pickup();
       return true;
     }
@@ -873,8 +1024,8 @@ function processInteract(role, tileKey) {
       sfx.pickup();
       return true;
     }
-    if (stItem && held && held.kind === "plate" && stItem.kind === "item" && stItem.type === "patty_cooked") {
-      if (tryAddToPlate(held, stItem)) {
+    if (stItem && held && held.kind === "burger" && stItem.kind === "item" && stItem.type === "patty_cooked") {
+      if (tryAddToBurger(held, stItem)) {
         st.item = null;
         st.progress = 0;
         sfx.pickup();
@@ -900,16 +1051,16 @@ function processInteract(role, tileKey) {
       sfx.pickup();
       return true;
     }
-    if (held && held.kind === "plate" && stItem && stItem.kind === "item") {
-      if (tryAddToPlate(held, stItem)) {
+    if (held && held.kind === "burger" && stItem && stItem.kind === "item") {
+      if (tryAddToBurger(held, stItem)) {
         st.item = null;
         st.progress = 0;
         sfx.pickup();
         return true;
       }
     }
-    if (stItem && stItem.kind === "plate" && held && held.kind === "item") {
-      if (tryAddToPlate(stItem, held)) {
+    if (stItem && stItem.kind === "burger" && held && held.kind === "item") {
+      if (tryAddToBurger(stItem, held)) {
         p.holding = null;
         sfx.drop();
         return true;
@@ -1076,6 +1227,7 @@ function updateContextualButton(p) {
   if (st.type === "delivery") btnInteractLabel.textContent = "SAJI";
   else if (st.type === "trash") btnInteractLabel.textContent = "BUANG";
   else if (st.type === "stove" && !st.item && p.holding?.type === "patty_raw") btnInteractLabel.textContent = "MASAK";
+  else if (st.type === "crate_bun" && p.holding?.kind === "item" && BURGER_FILLINGS.has(p.holding.type)) btnInteractLabel.textContent = "GABUNG";
   else if (p.holding && st.item) btnInteractLabel.textContent = "GABUNG";
   else if (p.holding) btnInteractLabel.textContent = "TARUH";
   else btnInteractLabel.textContent = "AMBIL";
@@ -1112,6 +1264,7 @@ function updateWorldSimulation(dt) {
   for (let i = orders.length - 1; i >= 0; i--) {
     orders[i].timeLeft -= dt;
     if (orders[i].timeLeft <= 0) {
+      markCustomerLeaving(orders[i].id, "angry");
       orders.splice(i, 1);
       failedCount += 1;
       combo = 0;
@@ -1239,29 +1392,26 @@ function decideBotTask() {
 
   // A. Jika bot sedang memegang barang -> tuntaskan tujuannya dulu
   if (held) {
-    // 1. Pegang piring
-    if (held.kind === "plate") {
+    // 1. Pegang burger (roti / rakitan burger)
+    if (held.kind === "burger") {
       if (matchRecipe(held, orders) >= 0) {
         const deliv = findStation((s) => s.type === "delivery");
         if (deliv) return { action: "interact", target: deliv };
       }
-      // Cari bahan yang masih kurang untuk pesanan terdepan
-      const primaryOrder = orders[0];
-      if (primaryOrder) {
-        const rec = RECIPES[primaryOrder.recipeId];
+      // Cari pesanan aktif yang cocok dengan isi burger saat ini
+      const targetOrd = orders.find((o) => {
+        const r = RECIPES[o.recipeId];
+        return r && held.contents.every((c) => r.ingredients.includes(c));
+      });
+      if (targetOrd) {
+        const rec = RECIPES[targetOrd.recipeId];
         const missing = rec.ingredients.filter((ing) => !held.contents.includes(ing));
-        if (missing.length > 0) {
-          for (const ing of missing) {
-            if (ing === "bun") {
-              const bunCrate = findStation((s) => s.type === "crate_bun");
-              if (bunCrate) return { action: "interact", target: bunCrate };
-            }
-            const readySt = findStation((s) => s.item?.kind === "item" && s.item.type === ing);
-            if (readySt) return { action: "interact", target: readySt };
-          }
+        for (const ing of missing) {
+          const readySt = findStation((s) => s.item?.kind === "item" && s.item.type === ing);
+          if (readySt) return { action: "interact", target: readySt };
         }
       }
-      // Taruh piring di meja kosong tengah/counter agar tidak mengganggu
+      // Taruh burger di meja kosong tengah/counter agar tidak mengganggu
       const emptyCounter = findStation((s) => s.type === "counter" && !s.item && s.row === 2)
         || findStation((s) => s.type === "counter" && !s.item);
       if (emptyCounter) return { action: "interact", target: emptyCounter };
@@ -1285,10 +1435,17 @@ function decideBotTask() {
       if (board) return { action: "interact", target: board };
     }
 
-    // 5. Pegang bahan siap saji -> gabung ke piring di meja jika butuh, atau taruh di meja tengah
-    if (held.kind === "item" && PLATE_ALLOWED.has(held.type)) {
-      const plateSt = findStation((s) => s.item?.kind === "plate" && !s.item.contents.includes(held.type));
-      if (plateSt) return { action: "interact", target: plateSt };
+    // 5. Pegang bahan siap saji -> gabung ke burger di meja jika cocok pesanan, atau taruh di meja tengah
+    if (held.kind === "item" && BURGER_FILLINGS.has(held.type)) {
+      const burgerSt = findStation((s) => {
+        if (s.item?.kind !== "burger" || s.item.contents.includes(held.type)) return false;
+        const nextContents = [...s.item.contents, held.type];
+        return orders.some((o) => {
+          const r = RECIPES[o.recipeId];
+          return r && nextContents.every((c) => r.ingredients.includes(c));
+        });
+      });
+      if (burgerSt) return { action: "interact", target: burgerSt };
       const midCounter = findStation((s) => s.type === "counter" && !s.item && s.row === 2)
         || findStation((s) => s.type === "counter" && !s.item);
       if (midCounter) return { action: "interact", target: midCounter };
@@ -1308,9 +1465,9 @@ function decideBotTask() {
   );
   if (urgentStove) return { action: "interact", target: urgentStove };
 
-  // 2. Ambil piring yang sudah jadi burger sesuai pesanan untuk langsung diantar
-  const readyPlate = findStation((s) => s.item?.kind === "plate" && matchRecipe(s.item, orders) >= 0);
-  if (readyPlate) return { action: "interact", target: readyPlate };
+  // 2. Ambil burger yang sudah jadi sesuai pesanan untuk langsung diantar
+  const readyBurger = findStation((s) => s.item?.kind === "burger" && matchRecipe(s.item, orders) >= 0);
+  if (readyBurger) return { action: "interact", target: readyBurger };
 
   // 3. Potong sayur yang sudah ada di atas talenan
   const uncutBoard = findStation((s) => s.type === "cutting" && s.item?.kind === "item" && CUTTABLE[s.item.type]);
@@ -1347,16 +1504,22 @@ function decideBotTask() {
     }
   }
 
-  // 7. Jika bahan untuk pesanan pertama sudah siap, ambil piring untuk merakit & antar!
+  // 7. Jika bahan untuk pesanan pertama sudah siap, ambil roti/burger setengah jadi untuk merakit & antar!
   const firstOrd = orders[0];
   if (firstOrd) {
     const rec = RECIPES[firstOrd.recipeId];
+    const existingBurger = findStation((s) => {
+      if (s.item?.kind !== "burger") return false;
+      if (!s.item.contents.every((c) => rec.ingredients.includes(c))) return false;
+      const missing = rec.ingredients.filter((ing) => !s.item.contents.includes(ing));
+      return missing.every((ing) => countAvailableItem(ing) > 0);
+    });
+    if (existingBurger) return { action: "interact", target: existingBurger };
+
     const readyToAssemble = rec.ingredients.every((ing) => ing === "bun" || countAvailableItem(ing) > 0);
     if (readyToAssemble) {
-      const existingPlate = findStation((s) => s.item?.kind === "plate");
-      if (existingPlate) return { action: "interact", target: existingPlate };
-      const platesSt = findStation((s) => s.type === "plates");
-      if (platesSt) return { action: "interact", target: platesSt };
+      const bunCrate = findStation((s) => s.type === "crate_bun");
+      if (bunCrate) return { action: "interact", target: bunCrate };
     }
   }
 
@@ -1448,43 +1611,164 @@ function drawItemVisual(item, x, y, size = 38) {
     return;
   }
 
-  if (item.kind === "plate") {
-    if (sprites.plate) {
-      ctx.drawImage(sprites.plate, x - size * 0.58, y - size * 0.58, size * 1.16, size * 1.16);
+  if (item.kind === "burger") {
+    const key = getBurgerSpriteKey(item.contents || ["bun"]);
+    const burgerImg = sprites[key] || sprites.bun;
+    if (burgerImg) {
+      const drawSize = size * 1.08;
+      ctx.drawImage(burgerImg, x - drawSize / 2, y - drawSize / 2, drawSize, drawSize);
     }
-    const list = item.contents || [];
-    const hasBun = list.includes("bun");
-    const hasPatty = list.includes("patty_cooked");
-    const hasLettuce = list.includes("lettuce_sliced");
-    const hasTomato = list.includes("tomato_sliced");
+  }
+}
 
-    if (hasBun) {
-      let key = "burger_bun_only";
-      if (hasPatty && hasLettuce && hasTomato) key = "burger_complete";
-      else if (hasPatty && hasLettuce) key = "burger_patty_lettuce";
-      else if (hasPatty && hasTomato) key = "burger_patty_tomato";
-      else if (hasPatty) key = "burger_patty";
-      else if (hasLettuce && hasTomato) key = "burger_veggie";
-      else if (hasLettuce) key = "burger_lettuce";
-      else if (hasTomato) key = "burger_tomato";
+function drawRoundedRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 
-      const burgerImg = sprites[key] || sprites.burger_done;
-      if (burgerImg) {
-        ctx.drawImage(burgerImg, x - size * 0.48, y - size * 0.48, size * 0.96, size * 0.96);
+function renderCustomerPatio() {
+  const x0 = KITCHEN_W;
+  const w = CUSTOMER_LANE_W;
+
+  // Lantai teras luar bernuansa krem batu hangat
+  ctx.fillStyle = "#f2dfc2";
+  ctx.fillRect(x0, 0, w, CANVAS_H);
+
+  // Pola ubin teras halus
+  const pTile = 32;
+  for (let r = 0; r < Math.ceil(CANVAS_H / pTile); r++) {
+    for (let c = 0; c < Math.ceil(w / pTile); c++) {
+      if ((r + c) % 2 === 0) {
+        ctx.fillStyle = "rgba(255, 248, 236, 0.45)";
+        ctx.fillRect(x0 + c * pTile, r * pTile, pTile, pTile);
       }
-    } else {
-      list.forEach((t, idx) => {
-        const img = sprites[ITEM_SPRITES[t]];
-        if (img) {
-          ctx.drawImage(img, x - size * 0.36, y - size * 0.36 - idx * 4, size * 0.72, size * 0.72);
-        }
-      });
+    }
+  }
+
+  // Keset hangat tepat di depan 2 conveyor belt (row 2 & row 3)
+  ctx.fillStyle = "rgba(217, 134, 68, 0.24)";
+  drawRoundedRect(x0 + 8, 2 * TILE + 6, 62, 2 * TILE - 12, 10);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(168, 95, 38, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Garis pemisah kayu antara dapur dan teras (terbuka di depan conveyor)
+  ctx.fillStyle = "#7d4720";
+  ctx.fillRect(x0 - 3, 0, 6, 2 * TILE);
+  ctx.fillRect(x0 - 3, 4 * TILE, 6, 2 * TILE);
+  // Aksen ambang jendela conveyor
+  ctx.fillStyle = "#c98b4b";
+  ctx.fillRect(x0 - 2, 2 * TILE, 4, 2 * TILE);
+
+  // Pot tanaman kecil dekoratif di sudut atas & bawah teras
+  for (const py of [24, CANVAS_H - 24]) {
+    const px = x0 + w - 24;
+    ctx.fillStyle = "rgba(40, 20, 10, 0.16)";
+    ctx.beginPath();
+    ctx.ellipse(px, py + 7, 15, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#c96a38";
+    ctx.beginPath();
+    ctx.arc(px, py + 2, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#4fa84c";
+    ctx.beginPath();
+    ctx.arc(px - 4, py - 2, 8, 0, Math.PI * 2);
+    ctx.arc(px + 5, py - 3, 7, 0, Math.PI * 2);
+    ctx.arc(px, py - 6, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#72c962";
+    ctx.beginPath();
+    ctx.arc(px - 2, py - 5, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function renderCustomers() {
+  const sorted = [...customerActors].sort((a, b) => a.y - b.y);
+  for (const a of sorted) {
+    const isMoving = a.state === "walking_in" || a.state === "leaving_happy" || a.state === "leaving_angry";
+    const impatient = a.state === "waiting" && a.timeRatio < 0.28;
+    const bobY = isMoving
+      ? Math.abs(Math.sin(a.bobPhase)) * -4.2
+      : (impatient ? Math.abs(Math.sin(a.bobPhase)) * -3.0 : Math.sin(a.bobPhase) * 1.2);
+    const shakeX = impatient ? Math.sin(a.bobPhase * 2) * 1.3 : 0;
+
+    // Bayangan kaki
+    ctx.fillStyle = "rgba(40, 20, 10, 0.22)";
+    ctx.beginPath();
+    ctx.ellipse(a.x, a.y + 18, 15, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sprite pelanggan (hadap kiri saat datang/menunggu, flip kanan saat pergi)
+    const img = sprites[`customer_${a.custId}`] || sprites.customer_1;
+    if (img) {
+      ctx.save();
+      ctx.translate(a.x + shakeX, a.y - 8 + bobY);
+      if (a.facing === "right") ctx.scale(-1, 1);
+      ctx.drawImage(img, -28, -28, 56, 56);
+      ctx.restore();
+    }
+
+    // Jika sedang pulang senang, pegang burger yang baru diterima!
+    if (a.state === "leaving_happy" && a.servedBurgerKey && sprites[a.servedBurgerKey]) {
+      ctx.drawImage(sprites[a.servedBurgerKey], a.x + 8, a.y - 8 + bobY * 0.6, 26, 26);
+    }
+
+    // Gelembung pesanan / ekspresi di atas kepala
+    const bx = a.x + shakeX;
+    const by = Math.max(20, a.y - 44 + bobY * 0.4);
+    if (a.state === "walking_in" || a.state === "waiting") {
+      const rec = RECIPES[a.recipeId];
+      const bKey = rec ? getBurgerSpriteKey(rec.ingredients) : "burger_patty";
+      const bw = 34;
+      const bh = 28;
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 252, 245, 0.96)";
+      drawRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 9);
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = a.timeRatio > 0.5 ? "#d4a478" : (a.timeRatio > 0.25 ? "#ff9f1c" : "#ff4d4d");
+      ctx.stroke();
+
+      // Ekor gelembung kecil
+      ctx.fillStyle = "rgba(255, 252, 245, 0.96)";
+      ctx.beginPath();
+      ctx.moveTo(bx - 4, by + bh / 2 - 1);
+      ctx.lineTo(bx + 4, by + bh / 2 - 1);
+      ctx.lineTo(bx, by + bh / 2 + 5);
+      ctx.closePath();
+      ctx.fill();
+
+      if (sprites[bKey]) {
+        ctx.drawImage(sprites[bKey], bx - 12, by - 12, 24, 24);
+      }
+      ctx.restore();
+    } else if (a.state === "leaving_happy") {
+      ctx.font = "900 16px Nunito, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ff4d8d";
+      ctx.fillText("♥", bx, by + 4);
+    } else if (a.state === "leaving_angry") {
+      ctx.font = "900 15px Nunito, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ff3b3b";
+      ctx.fillText("💢", bx, by + 4);
     }
   }
 }
 
 function renderGame() {
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // 0. Teras luar pelanggan (kanan conveyor)
+  renderCustomerPatio();
 
   // 1. Lantai dapur
   for (let r = 0; r < ROWS; r++) {
@@ -1525,8 +1809,6 @@ function renderGame() {
           ctx.drawImage(sprites.station_cutting, px, py, TILE, TILE);
         } else if (st.type.startsWith("crate_") && sprites.station_crate) {
           ctx.drawImage(sprites.station_crate, px, py, TILE, TILE);
-        } else if (st.type === "plates" && sprites.station_utility) {
-          ctx.drawImage(sprites.station_utility, px, py, TILE, TILE);
         } else if (st.type === "delivery" && sprites.station_delivery) {
           ctx.drawImage(sprites.station_delivery, px, py, TILE, TILE);
         } else if (sprites.counter_wood) {
@@ -1537,7 +1819,6 @@ function renderGame() {
         if (st.type === "crate_patty" && sprites.patty_raw) ctx.drawImage(sprites.patty_raw, px + 13, py + 13, 38, 38);
         if (st.type === "crate_tomato" && sprites.tomato_whole) ctx.drawImage(sprites.tomato_whole, px + 13, py + 13, 38, 38);
         if (st.type === "crate_lettuce" && sprites.lettuce_whole) ctx.drawImage(sprites.lettuce_whole, px + 13, py + 13, 38, 38);
-        if (st.type === "plates" && sprites.plate) ctx.drawImage(sprites.plate, px + 11, py + 11, 42, 42);
 
         if (localTarget && localTarget.key === key) {
           ctx.save();
@@ -1611,6 +1892,9 @@ function renderGame() {
   drawables.sort((a, b) => a.sortY - b.sortY);
   for (const d of drawables) d.draw();
 
+  // 3b. Pelanggan berjalan & menunggu di teras conveyor
+  renderCustomers();
+
   // 4. Partikel & Floating Text
   for (const pt of particles) {
     ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -1649,11 +1933,15 @@ function renderOrdersHud() {
       .join("");
 
     const barColor = pct > 50 ? "#2cc96b" : pct > 25 ? "#ff9f1c" : "#ff4d4d";
+    const custSprite = ASSET_FILES[`customer_${ord.custId || 1}`] || ASSET_FILES.customer_1;
     card.innerHTML = `
-      <div class="order-title">${rec.name}</div>
-      <div class="order-icons">${iconsHtml}</div>
-      <div class="order-timer-track">
-        <div class="order-timer-fill" style="width:${pct}%;background:${barColor}"></div>
+      <img class="order-cust-avatar" src="${custSprite}" alt="Pelanggan" />
+      <div class="order-card-body">
+        <div class="order-title">${rec.name}</div>
+        <div class="order-icons">${iconsHtml}</div>
+        <div class="order-timer-track">
+          <div class="order-timer-fill" style="width:${pct}%;background:${barColor}"></div>
+        </div>
       </div>
     `;
     ordersBar.appendChild(card);
@@ -1734,6 +2022,7 @@ function loop(now) {
     if (gameMode === "solo" || myRole === "p1") {
       updateWorldSimulation(dt);
     }
+    updateCustomerActors(dt);
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];

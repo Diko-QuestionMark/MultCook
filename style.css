@@ -369,12 +369,32 @@ input[type="text"]:focus {
 
 .order-card {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   background: #fffcf6;
   border: 2px solid #e6c6a4;
   border-radius: 10px;
-  padding: 3px 7px;
-  min-width: 84px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  padding: 3px 7px 3px 5px;
+  min-width: 108px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.order-cust-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff1dc;
+  border: 1.5px solid #e6c6a4;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.order-card-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 .order-title {
