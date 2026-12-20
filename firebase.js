@@ -24,13 +24,14 @@ import {
 
 // >>> GANTI DENGAN KONFIGURASI FIREBASE PROJECT KAMU <<<
 const firebaseConfig = {
-  apiKey: "ISI_API_KEY_KAMU",
-  authDomain: "ISI_PROJECT_ID.firebaseapp.com",
-  databaseURL: "https://ISI_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "ISI_PROJECT_ID",
-  storageBucket: "ISI_PROJECT_ID.appspot.com",
-  messagingSenderId: "ISI_SENDER_ID",
-  appId: "ISI_APP_ID"
+  apiKey: "AIzaSyBpSs8pxuDcGUd_GoMiHZSQWguIrg2VacQ",
+  authDomain: "dapur-duo.firebaseapp.com",
+  databaseURL: "https://dapur-duo-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "dapur-duo",
+  storageBucket: "dapur-duo.firebasestorage.app",
+  messagingSenderId: "69148982359",
+  appId: "1:69148982359:web:957d2749823eabcf7af712",
+  measurementId: "G-HNRBS3YLNZ"
 };
 
 let db = null;
@@ -195,13 +196,17 @@ export class FirebaseCoopClient {
     if (!force && now - this.lastPosSent < 65) return;
     this.lastPosSent = now;
 
-    update(ref(db, `rooms/${this.roomCode}/players/${this.role}`), {
+    const payload = {
       x: Math.round(playerState.x),
       y: Math.round(playerState.y),
       dirX: Number(playerState.dirX.toFixed(2)),
-      dirY: Number(playerState.dirY.toFixed(2)),
-      holding: playerState.holding || null
-    });
+      dirY: Number(playerState.dirY.toFixed(2))
+    };
+    if (this.role === "p1") {
+      payload.holding = playerState.holding || null;
+    }
+
+    update(ref(db, `rooms/${this.roomCode}/players/${this.role}`), payload);
   }
 
   // Host mengirim state dapur (meja, pesanan, skor, timer) ke RTDB
